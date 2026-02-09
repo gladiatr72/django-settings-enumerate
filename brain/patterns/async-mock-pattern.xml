@@ -1,0 +1,140 @@
+<pattern-file>
+  <meta>
+    <pattern-id>async-mock-pattern</pattern-id>
+    <source>doc/claude-test-brain.xml</source>
+    <version>1.3</version>
+  </meta>
+  <pattern>
+      <name>Mocking Async Methods</name>
+      <when>Need to mock external async API calls (AWS, Docker, HTTP)</when>
+      <when-not>Do NOT use for your own services - use fakes instead</when-not>
+      <complete-example>
+        <file>tests/test_batch_processor.py</file>
+        <code>
+import pytest
+from unittest.mock import Mock, AsyncMock, patch
+from src.ecreshore.services.batch_processor import BatchProcessor
+from src.ecreshore.services.async_transfer_service import AsyncTransferService
+from src.ecreshore.services.batch_config import BatchRequest, BatchTransferRequest, BatchSettings
+from src.ecreshore.services.transfer_service import TransferResult
+
+@pytest.mark.asyncio
+async def test_batch_processing_with_async_mock():
+    """Test batch processor with mocked async transfer service."""
+    processor = BatchProcessor()
+
+    # Create mock async transfer service
+    mock_transfer_service = Mock(spec=AsyncTransferService)
+
+    # Setup successful transfer results
+    successful_result = TransferResult(
+        request=Mock(),
+        success=True,
+        source_digest="sha256:abc123",
+        target_digest="sha256:abc123"
+    )
+    successful_result.retry_count = 0
+
+    # CRITICAL: Use AsyncMock for async methods, not Mock
+    mock_transfer_service.transfer_image = AsyncMock(return_value=successful_result)
+
+    # Create batch request
+    transfers = [
+        BatchTransferRequest(source="nginx", target="my-nginx"),
+        BatchTransferRequest(source="redis", target="my-redis")
+    ]
+    settings = BatchSettings(concurrent_transfers=1)
+    batch_request = BatchRequest(transfers=transfers, settings=settings)
+
+    # Mock progress reporter
+    mock_progress = Mock()
+    from contextlib import nullcontext
+    mock_progress.live_display = nullcontext
+
+    # Execute test
+    with patch.object(processor, '_get_transfer_service', return_value=mock_transfer_service):
+        result = await processor.process_batch(batch_request, mock_progress)
+
+    # Verify results
+    assert result.success_count == 2
+    assert result.failure_count == 0
+    assert result.overall_success is True
+
+    # Verify async method was called
+    assert mock_transfer_service.transfer_image.call_count == 2
+</code>
+      </complete-example>
+      <critical-rules>
+        <rule>Use AsyncMock for async methods, never Mock</rule>
+        <rule>Mock(return_value=x) is NOT awaitable</rule>
+        <rule>AsyncMock(return_value=x) IS awaitable</rule>
+        <rule>Can use side_effect for sequences: AsyncMock(side_effect=[result1, result2])</rule>
+        <rule>Can use side_effect for exceptions: AsyncMock(side_effect=Exception("error"))</rule>
+      </critical-rules>
+      <anti-pattern>
+        <wrong>
+mock_service.async_method = Mock(return_value=result)
+await mock_service.async_method()  # TypeError: object Mock can't be used in 'await'
+</wrong>
+        <correct>
+mock_service.async_method = AsyncMock(return_value=result)
+await mock_service.async_method()  # Works correctly
+</correct>
+      </anti-pattern>
+
+      <async-mock-in-fixtures>
+        <name>Pre-configuring AsyncMock in Fixtures</name>
+        <when>Creating fixture that returns mock with async methods</when>
+        <problem>
+          If fixture creates mock with regular Mock() for async methods, tests will fail with
+          "TypeError: object Mock can't be used in 'await' expression" even if test itself
+          tries to assign AsyncMock. The fixture must pre-configure AsyncMock.
+        </problem>
+        <example>
+          <file>tests/test_digest_verification.py</file>
+          <wrong-fixture>
+            <code><![CDATA[
+@pytest.fixture
+def mock_docker_client():
+    """Create mock Docker client."""
+    client = Mock()
+    client.docker = Mock()
+    client.docker.images = Mock()
+    # Missing AsyncMock for async method!
+    return client
+
+# Test fails with: TypeError: object Mock can't be used in 'await'
+async def test_get_digest(mock_docker_client):
+    mock_docker_client.docker.images.get = AsyncMock(...)  # Too late!
+    result = await verifier.get_digest(mock_docker_client)
+]]></code>
+          </wrong-fixture>
+          <correct-fixture>
+            <code><![CDATA[
+@pytest.fixture
+def mock_docker_client():
+    """Create mock Docker client with async method support."""
+    client = Mock()
+    client.docker = Mock()
+    client.docker.images = Mock()
+    # Pre-configure AsyncMock in fixture
+    client.docker.images.get = AsyncMock()
+    return client
+
+# Test works - AsyncMock configured at fixture creation
+async def test_get_digest(mock_docker_client):
+    mock_docker_client.docker.images.get.return_value = {...}
+    result = await verifier.get_digest(mock_docker_client)
+]]></code>
+          </correct-fixture>
+        </example>
+        <rule>Configure AsyncMock for async methods in the fixture, not in the test</rule>
+        <rule>Tests can customize return_value/side_effect, but AsyncMock must exist upfront</rule>
+        <rationale>
+          The code under test calls the async method during execution. If the fixture returns
+          a regular Mock, the await fails immediately before the test can replace it.
+        </rationale>
+      </async-mock-in-fixtures>
+
+    </pattern>
+</pattern-file>

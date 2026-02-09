@@ -1,0 +1,341 @@
+<pattern-file>
+  <meta>
+    <pattern-id>async-sync-bridge-pattern</pattern-id>
+    <source>Derived from list_images refactoring (2025-11-09)</source>
+    <version>1.0</version>
+    <created>2025-11-09</created>
+  </meta>
+  <pattern>
+    <name>Async/Sync Bridge Pattern for Event Loop Handling</name>
+    <when>Sync function needs to call async operation (cache, async database, async API)</when>
+    <philosophy>Handle both running and non-running event loops gracefully</philosophy>
+    <complexity-impact>Eliminates 5-7 decision points per async call site (12 points when duplicated)</complexity-impact>
+
+    <problem>
+      <description>
+        Sync functions that need to call async operations must handle two scenarios:
+        1. Event loop already running (inside async context)
+        2. No event loop running (called from sync context)
+
+        Incorrect handling causes RuntimeError or incorrect behavior.
+        Duplicating this logic across multiple call sites adds significant complexity.
+      </description>
+
+      <anti-pattern>
+        <code><![CDATA[
+# WRONG: Duplicated event loop handling (adds 12 decision points!)
+def my_sync_function():
+    cache = get_cache("my_cache")
+
+    # First async call (7 decision points)
+    if cache:
+        try:
+            import asyncio
+            try:
+                loop = asyncio.get_event_loop()
+                if not loop.is_running():
+                    result = loop.run_until_complete(cache.get(key))
+                    if result is not None:
+                        return result
+            except RuntimeError:
+                result = asyncio.run(cache.get(key))
+                if result is not None:
+                    return result
+        except Exception as e:
+            logger.debug(f"Cache error: {e}")
+
+    # ... do work ...
+
+    # Second async call (5 more decision points - DUPLICATED!)
+    if cache:
+        try:
+            import asyncio
+            try:
+                loop = asyncio.get_event_loop()
+                if not loop.is_running():
+                    loop.run_until_complete(cache.set(key, value))
+            except RuntimeError:
+                asyncio.run(cache.set(key, value))
+        except Exception as e:
+            logger.debug(f"Cache error: {e}")
+]]></code>
+        <problems>
+          <problem>High complexity: 12 decision points for event loop handling</problem>
+          <problem>Code duplication: Same pattern repeated multiple times</problem>
+          <problem>Error-prone: Easy to get event loop handling wrong</problem>
+          <problem>Hard to test: Complex nested try/except blocks</problem>
+        </problems>
+      </anti-pattern>
+    </problem>
+
+    <solution>
+      <description>Extract event loop handling into reusable helper functions</description>
+
+      <complete-example>
+        <file>Real-world: ecr_repository.py list_images refactoring</file>
+        <code><![CDATA[
+# SOLUTION: Extract async/sync bridge helpers
+
+def _get_cached_images(
+    cache: Any,
+    cache_key: str,
+    repository_name: str,
+    tag_filter: Optional[str],
+    tagged_only: bool,
+) -> Optional[List[ECRImage]]:
+    """Get cached images handling both running and non-running event loops.
+
+    This helper bridges sync/async by handling event loop state correctly.
+    Reduces complexity by extracting duplicated event loop handling logic.
+    """
+    try:
+        try:
+            loop = asyncio.get_event_loop()
+            if not loop.is_running():
+                cached_images = loop.run_until_complete(cache.get(cache_key))
+                if cached_images is not None:
+                    logger.debug(
+                        f"Cache hit for list_images: {repository_name} "
+                        f"(filter={tag_filter}, tagged_only={tagged_only})"
+                    )
+                    return cached_images
+        except RuntimeError:
+            cached_images = asyncio.run(cache.get(cache_key))
+            if cached_images is not None:
+                logger.debug(
+                    f"Cache hit for list_images: {repository_name} "
+                    f"(filter={tag_filter}, tagged_only={tagged_only})"
+                )
+                return cached_images
+    except Exception as e:
+        logger.debug(f"Cache lookup error for list_images({repository_name}): {e}")
+
+    return None
+
+
+def _cache_images(
+    cache: Any,
+    cache_key: str,
+    images: List[ECRImage],
+    repository_name: str,
+    ttl: int = 300,
+) -> None:
+    """Store images in cache handling both running and non-running event loops.
+
+    This helper bridges sync/async by handling event loop state correctly.
+    Reduces complexity by extracting duplicated event loop handling logic.
+    """
+    try:
+        try:
+            loop = asyncio.get_event_loop()
+            if not loop.is_running():
+                loop.run_until_complete(cache.set(cache_key, images, ttl=ttl))
+        except RuntimeError:
+            asyncio.run(cache.set(cache_key, images, ttl=ttl))
+        logger.debug(f"Cached list_images for {repository_name} (TTL={ttl}s)")
+    except Exception as e:
+        logger.debug(f"Cache store error for list_images({repository_name}): {e}")
+
+
+# USAGE: Simple, readable, low complexity
+def list_images(self, repository_name: str, ...) -> List[ECRImage]:
+    """List images with caching."""
+    # Try cache (1 decision point instead of 7!)
+    cache = get_cache("ecr_images")
+    if cache:
+        cache_key = _make_cache_key(...)
+        cached = _get_cached_images(cache, cache_key, repository_name, ...)
+        if cached is not None:
+            return cached
+
+    # Do expensive operation
+    images = self._fetch_from_aws(...)
+
+    # Store in cache (1 decision point instead of 5!)
+    if cache:
+        _cache_images(cache, cache_key, images, repository_name)
+
+    return images
+]]></code>
+      </complete-example>
+
+      <benefits>
+        <benefit>Complexity reduction: 12 decision points → 2 decision points (83% reduction)</benefit>
+        <benefit>Reusability: Helpers work for any sync function calling async cache</benefit>
+        <benefit>Testability: Each helper can be unit tested independently</benefit>
+        <benefit>Maintainability: Event loop logic centralized in one place</benefit>
+        <benefit>Readability: Main function shows intent, not implementation</benefit>
+      </benefits>
+    </solution>
+
+    <implementation-guidelines>
+      <guideline>
+        <name>Helper Function Signature</name>
+        <description>Include all necessary context for logging and error handling</description>
+        <example>
+          Parameters should include:
+          - The async resource (cache, db connection, API client)
+          - Required parameters for the async operation
+          - Context for logging (entity name, operation type)
+        </example>
+      </guideline>
+
+      <guideline>
+        <name>Event Loop Detection Pattern</name>
+        <description>Always try get_event_loop() first, then fall back to asyncio.run()</description>
+        <code><![CDATA[
+try:
+    loop = asyncio.get_event_loop()
+    if not loop.is_running():
+        result = loop.run_until_complete(async_operation())
+except RuntimeError:
+    result = asyncio.run(async_operation())
+]]></code>
+        <rationale>
+          - get_event_loop() works when loop exists but isn't running
+          - asyncio.run() creates new loop when none exists
+          - Check is_running() to avoid "already running" error
+        </rationale>
+      </guideline>
+
+      <guideline>
+        <name>Error Handling Strategy</name>
+        <description>Catch exceptions but don't fail the operation</description>
+        <rationale>
+          Cache/async operations should never break main functionality.
+          Log errors for debugging but return None/skip operation gracefully.
+        </rationale>
+      </guideline>
+
+      <guideline>
+        <name>Return Value Convention</name>
+        <description>
+          - Read operations: Return Optional[T] (None on error/miss)
+          - Write operations: Return None (fire-and-forget with error logging)
+        </description>
+      </guideline>
+
+      <guideline>
+        <name>Naming Convention</name>
+        <description>Use descriptive names indicating both operation and async handling</description>
+        <examples>
+          <example>_get_cached_X (read from async cache)</example>
+          <example>_cache_X (write to async cache)</example>
+          <example>_fetch_async_X (call async API)</example>
+          <example>_store_async_X (write to async resource)</example>
+        </examples>
+      </guideline>
+    </implementation-guidelines>
+
+    <when-to-use>
+      <use-case>
+        <scenario>Sync function needs to read from async cache</scenario>
+        <extract>_get_cached_X() helper</extract>
+        <complexity-saved>5-7 decision points</complexity-saved>
+      </use-case>
+
+      <use-case>
+        <scenario>Sync function needs to write to async cache</scenario>
+        <extract>_cache_X() helper</extract>
+        <complexity-saved>4-5 decision points</complexity-saved>
+      </use-case>
+
+      <use-case>
+        <scenario>Sync function calls async database query</scenario>
+        <extract>_query_async_X() helper</extract>
+        <complexity-saved>5-7 decision points</complexity-saved>
+      </use-case>
+
+      <use-case>
+        <scenario>Multiple sync functions call same async operation</scenario>
+        <extract>Shared helper used across functions</extract>
+        <complexity-saved>5-7 points per call site × N call sites</complexity-saved>
+      </use-case>
+    </when-to-use>
+
+    <testing-strategy>
+      <test-category>
+        <name>Event Loop State Tests</name>
+        <count>4-6 tests per helper</count>
+        <tests>
+          <test>Test with running event loop (inside async context)</test>
+          <test>Test with non-running event loop</test>
+          <test>Test with no event loop (RuntimeError path)</test>
+          <test>Test async operation success</test>
+          <test>Test async operation exception handling</test>
+          <test>Test None/error return value</test>
+        </tests>
+      </test-category>
+
+      <example-test>
+        <code><![CDATA[
+@pytest.mark.asyncio
+async def test_get_cached_images_with_running_loop():
+    """Test cache lookup with running event loop."""
+    cache = Mock()
+    cache.get = AsyncMock(return_value=[mock_image])
+
+    # Inside async test = running event loop
+    result = _get_cached_images(cache, "key", "repo", None, False)
+
+    assert result == [mock_image]
+    cache.get.assert_called_once_with("key")
+
+
+def test_get_cached_images_with_no_loop():
+    """Test cache lookup when no event loop exists."""
+    cache = Mock()
+    cache.get = AsyncMock(return_value=[mock_image])
+
+    # Sync test = no event loop (uses asyncio.run path)
+    result = _get_cached_images(cache, "key", "repo", None, False)
+
+    assert result == [mock_image]
+    cache.get.assert_called_once_with("key")
+]]></code>
+      </example-test>
+    </testing-strategy>
+
+    <real-world-metrics>
+      <metric>
+        <function>list_images (ecr_repository.py)</function>
+        <before-complexity>19</before-complexity>
+        <async-bridge-complexity>12 (63% of total)</async-bridge-complexity>
+        <after-complexity>13</after-complexity>
+        <reduction>31.6% overall, 83% reduction in async bridge logic</reduction>
+      </metric>
+
+      <metric>
+        <helpers-extracted>2 (_get_cached_images, _cache_images)</helpers-extracted>
+        <helper-complexity>CC=6 and CC=4 (avg 5.0)</helper-complexity>
+        <reusability>Pattern applicable to all sync functions calling async cache</reusability>
+      </metric>
+    </real-world-metrics>
+
+    <related-patterns>
+      <related>pure-function-extraction-pattern - For cache key generation</related>
+      <related>complexity-reduction-workflow - Overall refactoring process</related>
+      <related>service-integration-pattern - Broader AWS/external service patterns</related>
+    </related-patterns>
+
+    <anti-patterns-to-avoid>
+      <anti-pattern>
+        <name>Using asyncio.run() in async context</name>
+        <symptom>RuntimeError: asyncio.run() cannot be called from a running event loop</symptom>
+        <fix>Always check loop.is_running() before using run_until_complete()</fix>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Using loop.run_until_complete() with running loop</name>
+        <symptom>RuntimeError: This event loop is already running</symptom>
+        <fix>Check is_running() and skip if True (or use asyncio.run fallback)</fix>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Letting cache errors propagate</name>
+        <symptom>Application crash when cache is unavailable</symptom>
+        <fix>Wrap in try/except, log error, return None/skip operation</fix>
+      </anti-pattern>
+    </anti-patterns-to-avoid>
+  </pattern>
+</pattern-file>

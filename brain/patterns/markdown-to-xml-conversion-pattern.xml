@@ -1,0 +1,433 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pattern-file>
+  <meta>
+    <pattern-id>markdown-to-xml-conversion-pattern</pattern-id>
+    <version>1.0</version>
+    <created>2025-10-10</created>
+    <last-updated>2025-10-10</last-updated>
+    <category>documentation</category>
+    <subcategory>structured-data</subcategory>
+  </meta>
+
+  <pattern>
+    <name>Markdown to XML Conversion Pattern</name>
+
+  <intent>
+    <query>convert markdown to xml|markdown to structured format|md to xml|structured documentation</query>
+    <when-to-use>Converting unstructured markdown documents to machine-parseable XML format</when-to-use>
+    <problem>
+      Markdown is human-readable but lacks structure for machine parsing, querying,
+      and automated processing. Complex documents like TODO lists, project plans,
+      or technical documentation benefit from explicit structure.
+    </problem>
+    <solution>
+      Convert markdown to XML with explicit schema that preserves all information
+      while adding machine-parseability, validation, and query capabilities.
+    </solution>
+  </intent>
+
+  <philosophy>
+    <principle>Structure enables automation</principle>
+    <principle>XML provides explicit schema and validation</principle>
+    <principle>Consistency with existing XML architecture (brain/)</principle>
+    <principle>Machine-parseable while remaining human-readable</principle>
+    <principle>Version controlled diffs show structured changes</principle>
+  </philosophy>
+
+  <benefits>
+    <benefit category="machine-parsing">
+      <title>Query with XPath/XML tools</title>
+      <example>
+        <description>Find all completed tasks with >50% complexity reduction</description>
+        <code language="xpath"><![CDATA[
+//task[@status='completed'][complexity/@reduction-percent > 50]
+        ]]></code>
+      </example>
+    </benefit>
+
+    <benefit category="automation">
+      <title>Generate reports and dashboards</title>
+      <example>
+        <description>Extract metrics for tracking</description>
+        <code language="python"><![CDATA[
+import xml.etree.ElementTree as ET
+
+tree = ET.parse('TODO.xml')
+completed = tree.findall(".//task[@status='completed']")
+total_tests = sum(int(t.find('tests-added').text) for t in completed)
+print(f"Total tests added: {total_tests}")
+        ]]></code>
+      </example>
+    </benefit>
+
+    <benefit category="validation">
+      <title>Schema validation ensures consistency</title>
+      <description>
+        XML schemas (XSD/RelaxNG) can validate structure, required fields,
+        and data types automatically.
+      </description>
+    </benefit>
+
+    <benefit category="tooling">
+      <title>Better IDE support</title>
+      <description>
+        XML editors provide autocomplete, validation, and navigation based on schema.
+      </description>
+    </benefit>
+
+    <benefit category="integration">
+      <title>Consistent with existing architecture</title>
+      <description>
+        Matches brain/ knowledge base format, enabling unified tooling and workflows.
+      </description>
+    </benefit>
+  </benefits>
+
+  <when-to-apply>
+    <use-case>TODO lists with metrics and status tracking</use-case>
+    <use-case>Project plans with hierarchical structure</use-case>
+    <use-case>Technical documentation with multiple dimensions (status, priority, category)</use-case>
+    <use-case>Knowledge bases requiring queryability</use-case>
+    <use-case>Documents that will be processed by automation</use-case>
+  </when-to-apply>
+
+  <when-not-to-apply>
+    <anti-use-case>Simple linear documents without structure</anti-use-case>
+    <anti-use-case>Documents primarily for human consumption</anti-use-case>
+    <anti-use-case>Frequently edited by non-technical users (XML verbosity)</anti-use-case>
+    <anti-use-case>No automation or querying requirements</anti-use-case>
+  </when-not-to-apply>
+
+  <implementation>
+    <step number="1">
+      <title>Analyze markdown structure</title>
+      <actions>
+        <action>Identify major sections and hierarchies</action>
+        <action>Note recurring patterns (tasks, metrics, dates)</action>
+        <action>Find data that should be attributes vs. elements</action>
+        <action>Identify code blocks that need CDATA sections</action>
+      </actions>
+    </step>
+
+    <step number="2">
+      <title>Design XML schema</title>
+      <principles>
+        <principle>Use semantic element names (not generic tags)</principle>
+        <principle>Attributes for metadata (status, date, priority)</principle>
+        <principle>Elements for content and nested structures</principle>
+        <principle>CDATA for code examples and formatted text</principle>
+        <principle>Consistent naming conventions (kebab-case or camelCase)</principle>
+      </principles>
+      <example>
+        <before><![CDATA[
+## High Priority
+- [ ] Task 1 (complexity: 12 -> 6)
+- [x] Task 2 (complexity: 15 -> 5)
+        ]]></before>
+        <after><![CDATA[
+<priority level="high">
+  <task status="pending">
+    <name>Task 1</name>
+    <complexity before="12" after="6"/>
+  </task>
+  <task status="completed">
+    <name>Task 2</name>
+    <complexity before="15" after="5"/>
+  </task>
+</priority>
+        ]]></after>
+      </example>
+    </step>
+
+    <step number="3">
+      <title>Add metadata section</title>
+      <required-fields>
+        <field>version - Track schema version</field>
+        <field>format - "XML"</field>
+        <field>created/last-updated - Timestamps</field>
+        <field>source - Original markdown file if applicable</field>
+      </required-fields>
+      <example><![CDATA[
+<meta>
+  <version>1.0</version>
+  <format>XML</format>
+  <created>2025-10-10</created>
+  <source>TODO.md</source>
+</meta>
+      ]]></example>
+    </step>
+
+    <step number="4">
+      <title>Convert content systematically</title>
+      <conversions>
+        <conversion from="# Headings" to="Semantic container elements"/>
+        <conversion from="## Subheadings" to="Nested elements or sections"/>
+        <conversion from="- [ ] Checkboxes" to='status="pending" attributes'/>
+        <conversion from="- [x] Checkboxes" to='status="completed" attributes'/>
+        <conversion from="**Bold metrics**" to="Structured attributes or elements"/>
+        <conversion from="Code blocks" to="CDATA sections with language attribute"/>
+        <conversion from="Links [text](url)" to="Elements with href or reference attributes"/>
+        <conversion from="Tables" to="Structured elements (not HTML tables)"/>
+      </conversions>
+    </step>
+
+    <step number="5">
+      <title>Handle code blocks and special content</title>
+      <technique>
+        <name>CDATA sections for code</name>
+        <usage>Use CDATA to avoid escaping &lt;, &gt;, &amp; in code</usage>
+        <example><![CDATA[
+<example>
+  <code language="python"><![CDATA[
+def example():
+    return x > 5 and y < 10
+  ]]]]><![CDATA[></code>
+</example>
+        ]]></example>
+      </technique>
+    </step>
+
+    <step number="6">
+      <title>Validate and test</title>
+      <validations>
+        <validation>Well-formed XML (parsing succeeds)</validation>
+        <validation>All markdown content preserved</validation>
+        <validation>Structure is queryable (test XPath queries)</validation>
+        <validation>Consistent naming conventions</validation>
+        <validation>Proper use of attributes vs. elements</validation>
+      </validations>
+    </step>
+  </implementation>
+
+  <design-principles>
+    <principle name="attributes-vs-elements">
+      <guideline>Use attributes for metadata and simple values</guideline>
+      <guideline>Use elements for content and complex structures</guideline>
+      <example-attribute>status="completed"</example-attribute>
+      <example-attribute>priority="high"</example-attribute>
+      <example-attribute>date="2025-10-10"</example-attribute>
+      <example-element>&lt;description&gt;...&lt;/description&gt;</example-element>
+      <example-element>&lt;implementation&gt;&lt;step&gt;...&lt;/step&gt;&lt;/implementation&gt;</example-element>
+    </principle>
+
+    <principle name="semantic-naming">
+      <guideline>Use domain-specific names, not generic tags</guideline>
+      <good>&lt;task&gt;, &lt;priority&gt;, &lt;complexity&gt;</good>
+      <bad>&lt;item&gt;, &lt;section&gt;, &lt;data&gt;</bad>
+    </principle>
+
+    <principle name="consistency">
+      <guideline>Maintain consistent structure for similar elements</guideline>
+      <example>All tasks have same structure: name, status, file, complexity</example>
+    </principle>
+
+    <principle name="hierarchical-structure">
+      <guideline>Reflect document hierarchy in XML nesting</guideline>
+      <example>
+        <structure><![CDATA[
+<priorities>
+  <priority level="high">
+    <category name="complexity">
+      <task>...</task>
+    </category>
+  </priority>
+</priorities>
+        ]]></structure>
+      </example>
+    </principle>
+  </design-principles>
+
+  <real-world-example>
+    <scenario>Converting TODO.md to TODO.xml</scenario>
+    <source>TODO.md - 583 lines of markdown</source>
+    <target>TODO.xml - Machine-parseable task tracking</target>
+
+    <markdown-structure>
+      <section># Recent Completions
+        <item>- [x] Task with metrics</item>
+      </section>
+      <section>## High Priority - Complexity Refactoring
+        <subsection>### Critical Complexity (>15)
+          <item>- [x] Function (complexity: 20 -> 7)</item>
+        </subsection>
+      </section>
+    </markdown-structure>
+
+    <xml-structure><![CDATA[
+<todo-list>
+  <meta>
+    <version>1.0</version>
+    <created>2025-10-10</created>
+  </meta>
+
+  <recent-completions>
+    <completion date="2025-10-06">
+      <title>Task Title</title>
+      <function file="path.py" line="288">function_name()</function>
+      <impact>
+        <complexity before="12" after="6" reduction-percent="50"/>
+        <tests-added>23</tests-added>
+      </impact>
+    </completion>
+  </recent-completions>
+
+  <priorities>
+    <priority level="high" category="complexity-refactoring">
+      <critical-complexity threshold="15">
+        <task status="completed" order="1">
+          <function file="batch_config.py" line="262">_parse_settings()</function>
+          <complexity before="20" after="7"/>
+          <tests-added>24</tests-added>
+        </task>
+      </critical-complexity>
+    </priority>
+  </priorities>
+</todo-list>
+    ]]></xml-structure>
+
+    <key-transformations>
+      <transformation>
+        <from>## Sections with ### subsections</from>
+        <to>Nested &lt;priority&gt; and &lt;critical-complexity&gt; elements</to>
+      </transformation>
+      <transformation>
+        <from>- [x] Completed checkboxes</from>
+        <to>status="completed" attributes</to>
+      </transformation>
+      <transformation>
+        <from>**Bold metrics** (12 -> 6)</from>
+        <to>&lt;complexity before="12" after="6"/&gt;</to>
+      </transformation>
+      <transformation>
+        <from>Date annotations (2025-10-06)</from>
+        <to>date="2025-10-06" attributes</to>
+      </transformation>
+      <transformation>
+        <from>Code examples in backticks</from>
+        <to>&lt;code language="..."&gt;&lt;![CDATA[...]]&gt;&lt;/code&gt;</to>
+      </transformation>
+    </key-transformations>
+
+    <queryability-examples>
+      <query description="Find all completed tasks">
+        <xpath>//task[@status='completed']</xpath>
+      </query>
+      <query description="Sum total tests added">
+        <xpath>sum(//tests-added)</xpath>
+      </query>
+      <query description="Find high-impact refactorings">
+        <xpath>//task[complexity/@reduction-percent > 50]</xpath>
+      </query>
+      <query description="Get all pending high-priority tasks">
+        <xpath>//priority[@level='high']//task[@status='pending']</xpath>
+      </query>
+    </queryability-examples>
+
+    <automation-potential>
+      <automation>Generate progress reports from metrics</automation>
+      <automation>Create dashboards showing completion rates</automation>
+      <automation>Track complexity reduction trends over time</automation>
+      <automation>Export to project management tools (Jira, Linear)</automation>
+      <automation>Generate changelogs from completed tasks</automation>
+    </automation-potential>
+  </real-world-example>
+
+  <common-pitfalls>
+    <pitfall>
+      <mistake>Using HTML-like tables instead of semantic structure</mistake>
+      <why-bad>Not queryable, verbose, loses meaning</why-bad>
+      <solution>Use structured elements with attributes</solution>
+    </pitfall>
+
+    <pitfall>
+      <mistake>Over-nesting creates deep hierarchies</mistake>
+      <why-bad>Hard to query, verbose XPath expressions</why-bad>
+      <solution>Flatten structure where possible, use attributes for simple metadata</solution>
+    </pitfall>
+
+    <pitfall>
+      <mistake>Forgetting CDATA for code blocks</mistake>
+      <why-bad>XML special characters break parsing</why-bad>
+      <solution>Always use CDATA for code: &lt;![CDATA[...]]&gt;</solution>
+    </pitfall>
+
+    <pitfall>
+      <mistake>Inconsistent naming (camelCase mixed with kebab-case)</mistake>
+      <why-bad>Harder to remember, looks unprofessional</why-bad>
+      <solution>Choose one convention and stick to it</solution>
+    </pitfall>
+
+    <pitfall>
+      <mistake>Losing markdown formatting in conversion</mistake>
+      <why-bad>Information loss</why-bad>
+      <solution>Preserve emphasis, links, code in appropriate XML elements</solution>
+    </pitfall>
+  </common-pitfalls>
+
+  <validation-checklist>
+    <check>XML is well-formed (parses without errors)</check>
+    <check>All markdown content is preserved</check>
+    <check>Structure is consistent (similar items have same format)</check>
+    <check>Naming convention is consistent throughout</check>
+    <check>Attributes used appropriately (metadata, not content)</check>
+    <check>CDATA used for all code blocks</check>
+    <check>Metadata section includes version and dates</check>
+    <check>XPath queries work for common use cases</check>
+    <check>Human-readable when opened in text editor</check>
+    <check>Git diffs show meaningful changes</check>
+  </validation-checklist>
+
+  <tooling-recommendations>
+    <tool category="validation">
+      <name>xmllint</name>
+      <purpose>Validate well-formedness</purpose>
+      <command>xmllint --noout TODO.xml</command>
+    </tool>
+
+    <tool category="querying">
+      <name>xmlstarlet</name>
+      <purpose>XPath queries from command line</purpose>
+      <command>xmlstarlet sel -t -v "//task[@status='completed']" TODO.xml</command>
+    </tool>
+
+    <tool category="formatting">
+      <name>xmllint with format flag</name>
+      <purpose>Pretty-print XML</purpose>
+      <command>xmllint --format TODO.xml</command>
+    </tool>
+
+    <tool category="python">
+      <name>xml.etree.ElementTree</name>
+      <purpose>Parse and query in Python</purpose>
+      <example><![CDATA[
+import xml.etree.ElementTree as ET
+tree = ET.parse('TODO.xml')
+root = tree.getroot()
+tasks = root.findall('.//task[@status="completed"]')
+      ]]></example>
+    </tool>
+  </tooling-recommendations>
+
+  <related-patterns>
+    <pattern-ref id="validate-before-implement-pattern">
+      <relationship>Always validate existing structure before converting</relationship>
+    </pattern-ref>
+    <pattern-ref id="self-improving-documentation-loop">
+      <relationship>Document conversion pattern for future use</relationship>
+    </pattern-ref>
+  </related-patterns>
+
+  <references>
+    <reference type="example">TODO.xml - Complete conversion example</reference>
+    <reference type="architecture">brain/ - XML knowledge base architecture</reference>
+    <reference type="example">brain/patterns/*.xml - Pattern file structure</reference>
+  </references>
+
+  <changelog>
+    <change date="2025-10-10" version="1.0">
+      <description>Initial pattern creation based on TODO.md → TODO.xml conversion</description>
+      <author>Claude</author>
+    </change>
+  </changelog>
+  </pattern>
+</pattern-file>

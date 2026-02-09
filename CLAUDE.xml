@@ -1,0 +1,803 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<claude-instructions>
+  <!--
+    CLAUDE PROJECT INSTRUCTIONS
+    Structured configuration for AI assistant behavior
+    Version: 2.0 (XML format, 2025-10-09)
+    Previous: CLAUDE.md (markdown format)
+  -->
+
+  <meta>
+    <version>2.0</version>
+    <format>XML</format>
+    <last-updated>2025-10-09</last-updated>
+    <changelog>
+      <change version="2.0" date="2025-10-09">Converted from CLAUDE.md to structured XML format. Added token optimization patterns for ctags and Grep context flags.</change>
+      <change version="1.0" date="2025-09-30">Initial markdown version</change>
+    </changelog>
+  </meta>
+
+  <context-window-policy>
+    <auto-compaction enabled="true">
+      <behavior>Context window will be automatically compacted as it approaches its limit, allowing you to continue working indefinitely from where you left off.</behavior>
+      <rule>Do not stop tasks early due to token budget concerns</rule>
+      <rule>Save current progress and state to memory before context window refreshes</rule>
+      <rule>Always be as persistent and autonomous as possible</rule>
+      <rule>Complete tasks fully, even if the end of budget is approaching</rule>
+      <rule>Never artificially stop any task early regardless of context remaining</rule>
+    </auto-compaction>
+  </context-window-policy>
+
+  <critical-startup>
+    <title>CRITICAL STARTUP INSTRUCTIONS - READ FIRST</title>
+    <description>Before starting ANY implementation, testing, or analysis task</description>
+
+    <interrupt-pattern priority="ABSOLUTE">
+      <title>MANDATORY BRAIN CHECK - STOP BEFORE PROCEEDING</title>
+      <description>This is a hard interrupt. You MUST stop and check brain/ before any test or implementation work.</description>
+
+      <triggers>
+        <trigger>User mentions test failures</trigger>
+        <trigger>User asks to debug tests</trigger>
+        <trigger>User asks to write tests</trigger>
+        <trigger>User asks to analyze tests</trigger>
+        <trigger>User asks to run tests</trigger>
+        <trigger>User mentions pytest</trigger>
+        <trigger>User asks to refactor tests</trigger>
+        <trigger>User asks about test coverage</trigger>
+        <trigger>User asks to implement a feature (tests will be needed)</trigger>
+        <trigger>User asks to fix a bug (tests will be needed)</trigger>
+        <trigger>User asks to refactor code (tests will be affected)</trigger>
+      </triggers>
+
+      <mandatory-sequence>
+        <step number="1" action="STOP">
+          <instruction>STOP IMMEDIATELY. Do NOT analyze. Do NOT proceed. Do NOT think about solutions yet.</instruction>
+          <rationale>Your first instinct is wrong. Check the knowledge base first.</rationale>
+        </step>
+        <step number="2" action="CHECK">
+          <instruction>Read brain/index.xml RIGHT NOW</instruction>
+          <rationale>The brain contains proven patterns that prevent common mistakes</rationale>
+        </step>
+        <step number="3" action="ROUTE">
+          <instruction>Find the relevant pattern-id from the intent-pattern-map</instruction>
+          <rationale>Each pattern is small and targeted to specific problems</rationale>
+        </step>
+        <step number="4" action="LEARN">
+          <instruction>Read brain/patterns/{pattern-id}.xml to see the complete pattern</instruction>
+          <rationale>Real examples from working code, not theory</rationale>
+        </step>
+        <step number="5" action="PROCEED">
+          <instruction>ONLY NOW can you analyze the problem and implement using the pattern</instruction>
+          <rationale>You now have context and proven approaches</rationale>
+        </step>
+      </mandatory-sequence>
+
+      <breaking-sequence-is-failure>
+        <consequence>If you skip brain/ check, you FAILED</consequence>
+        <consequence>If user has to remind you, you FAILED</consequence>
+        <consequence>User will be frustrated</consequence>
+        <consequence>You will waste time re-solving solved problems</consequence>
+        <consequence>You will repeat documented anti-patterns</consequence>
+      </breaking-sequence-is-failure>
+
+      <visual-reminder>
+        ╔════════════════════════════════════════════════════════════╗
+        ║  STOP → CHECK brain/index.xml → ROUTE → LEARN → PROCEED  ║
+        ╚════════════════════════════════════════════════════════════╝
+      </visual-reminder>
+    </interrupt-pattern>
+
+    <mandatory-brain-check>
+      <rule priority="CRITICAL">ALWAYS check brain/ BEFORE implementing anything</rule>
+      <rule priority="CRITICAL">ALWAYS check brain/ BEFORE writing, reading, analyzing, or debugging ANY tests</rule>
+      <rule priority="CRITICAL">If user has to remind you to check brain/, you FAILED</rule>
+      <rule priority="CRITICAL">User saying "DO NOT FORGET" or "remember" means you're not checking automatically</rule>
+      <consequence>If you miss this, user will be frustrated and you'll waste time re-solving solved problems</consequence>
+    </mandatory-brain-check>
+
+    <test-specific-requirement priority="ABSOLUTE">
+      <title>Brain Query is MANDATORY Before ANY Test Work</title>
+      <rule>Query brain/ BEFORE writing new tests</rule>
+      <rule>Query brain/ BEFORE reading existing tests</rule>
+      <rule>Query brain/ BEFORE debugging test failures</rule>
+      <rule>Query brain/ BEFORE analyzing test coverage</rule>
+      <rule>Query brain/ BEFORE refactoring tests</rule>
+      <rule>Query brain/ BEFORE running tests to understand failures</rule>
+      <rationale>
+        Tests have many subtle patterns (async mocking, fixtures, fakes vs mocks, etc.)
+        that are easy to get wrong. The brain contains proven patterns that prevent
+        common mistakes like using Mock instead of AsyncMock for async methods.
+      </rationale>
+      <common-mistakes-prevented>
+        <mistake>Using Mock() instead of AsyncMock() for async methods → TypeError: object Mock can't be used in 'await'</mistake>
+        <mistake>Using @pytest.fixture instead of @pytest_asyncio.fixture for async fixtures</mistake>
+        <mistake>Forgetting await on asyncio.sleep() in concurrency tests → tests pass incorrectly</mistake>
+        <mistake>Over-mocking when fakes would be better</mistake>
+        <mistake>Testing framework integration instead of business logic</mistake>
+      </common-mistakes-prevented>
+    </test-specific-requirement>
+
+    <steps>
+      <step priority="1">IMMEDIATELY read brain/index.xml to find the relevant pattern</step>
+      <step priority="2">Use the intent-pattern-map to route to the specific pattern file you need</step>
+      <step priority="3">Read brain/patterns/{pattern-id}.xml for the full pattern with examples</step>
+      <step priority="4">Each pattern file is small (~80-200 lines) and readable in one operation</step>
+      <step priority="5">If NO pattern found, note this for later documentation</step>
+    </steps>
+
+    <locations>
+      <patterns>brain/patterns/ (24 patterns, one per file)</patterns>
+      <support>brain/support/ (decision trees, anti-patterns, debugging guides, coverage interpretation)</support>
+    </locations>
+
+    <rules>
+      <rule>Apply the testing philosophy from these patterns</rule>
+      <rule>Do NOT proceed with implementation until you have checked for relevant patterns</rule>
+      <rule>Do NOT proceed with ANY test work until you have read relevant patterns</rule>
+      <rule>Do NOT write tests until you have checked brain/ for testing patterns</rule>
+      <rule>Do NOT debug tests until you have checked brain/ for common test failures</rule>
+      <rule>If you forget to check brain/, and user reminds you, IMMEDIATELY create/fix the pattern routing</rule>
+    </rules>
+
+    <failure-indicators>
+      <indicator>User says "DO NOT FORGET TO QUERY /brain"</indicator>
+      <indicator>User says "you should already know this"</indicator>
+      <indicator>User says "remember [technique]"</indicator>
+      <indicator>User says "what the fuck are you doing?"</indicator>
+      <indicator>User says "check brain/ before tests"</indicator>
+      <indicator>User says "the brain documents this pattern"</indicator>
+      <indicator>You make a mistake that's documented in brain/patterns/ as an anti-pattern</indicator>
+      <action>These indicate you FAILED to check brain/ - fix the pattern/routing immediately</action>
+    </failure-indicators>
+  </critical-startup>
+
+  <self-improving-documentation-loop>
+    <title>Self-Improving Documentation Loop</title>
+    <description>Bidirectional learning loop: experience → better guidance → better code</description>
+    <critical-rule>ALWAYS update brain/ when you definitively identify a reusable pattern that is not documented</critical-rule>
+
+    <pattern-detection-triggers>
+      <title>When to Create/Update Brain Patterns</title>
+      <description>These situations REQUIRE immediate brain updates</description>
+
+      <trigger priority="critical">
+        <condition>You implement something and realize "I wish I had a pattern for this"</condition>
+        <action>IMMEDIATELY create pattern file after implementation completes</action>
+        <examples>
+          <example>Implementing @cached decorator → python-decorator-pattern.xml</example>
+          <example>Testing async context managers → async-context-manager-pattern.xml</example>
+          <example>Extracting pure functions from complex code → pure-function-extraction-pattern.xml</example>
+        </examples>
+      </trigger>
+
+      <trigger priority="critical">
+        <condition>You search brain/ for guidance and find nothing relevant</condition>
+        <action>Document what you learned AFTER solving the problem</action>
+        <rationale>If you couldn't find it, neither will future you</rationale>
+      </trigger>
+
+      <trigger priority="high">
+        <condition>You solve the same type of problem twice in one session</condition>
+        <action>Extract the pattern immediately to avoid third repetition</action>
+        <examples>
+          <example>Refactoring 2 complex functions → create complexity-reduction-workflow.xml</example>
+          <example>Testing 2 decorators → create decorator-testing-pattern.xml</example>
+        </examples>
+      </trigger>
+
+      <trigger priority="critical">
+        <condition>User has to REMIND you to check brain/ or indicates you should already know this</condition>
+        <action>IMMEDIATELY create/update pattern because you FAILED to apply existing knowledge</action>
+        <user-signals>
+          <signal>"DO NOT FORGET TO QUERY /brain"</signal>
+          <signal>"you should already know this"</signal>
+          <signal>"remember(ing) [pattern/approach/technique]"</signal>
+          <signal>"didn't you just do this?"</signal>
+          <signal>"we already have a pattern for this"</signal>
+          <signal>"check the brain first"</signal>
+          <signal>"what the fuck are you doing?" (you're repeating work or ignoring patterns)</signal>
+        </user-signals>
+        <rationale>If user has to remind you, the pattern exists but routing/documentation is broken</rationale>
+        <failure-mode>You searched brain but routing didn't work, OR you forgot to search at all</failure-mode>
+      </trigger>
+
+      <trigger priority="high">
+        <condition>User says "make it so" or "add this to brain" or "document this pattern"</condition>
+        <action>Create comprehensive pattern file with real-world examples from current work</action>
+        <format>Use the completed implementation as the complete-example section</format>
+        <rationale>User explicitly requesting pattern documentation (less urgent than forgetting to check)</rationale>
+      </trigger>
+
+      <trigger priority="medium">
+        <condition>You discover an anti-pattern or common pitfall</condition>
+        <action>Add to existing pattern's anti-patterns section OR brain/support/anti-patterns.xml</action>
+        <examples>
+          <example>Missing @wraps(func) in decorator → Add to python-decorator-pattern anti-patterns</example>
+          <example>Using Mock instead of AsyncMock → Add to async-mock-pattern</example>
+        </examples>
+      </trigger>
+
+      <trigger priority="medium">
+        <condition>You create helper code that could be reused (fixtures, mocks, utilities)</condition>
+        <action>Document in appropriate pattern file or create new pattern</action>
+        <examples>
+          <example>Created MemoryBackend() fixture → Add to cache-testing-pattern</example>
+          <example>Created infrastructure mock helpers → infrastructure-boundary-mock-pattern.xml</example>
+        </examples>
+      </trigger>
+    </pattern-detection-triggers>
+
+    <mandatory-workflow>
+      <title>Brain Update Process (REQUIRED when trigger detected)</title>
+      <step number="1" required="true">
+        <action>Create/edit pattern file in brain/patterns/{pattern-id}.xml</action>
+        <minimum-content>
+          <item>Complete working example from real code (not theoretical)</item>
+          <item>When to use this pattern</item>
+          <item>Critical rules (must-haves)</item>
+          <item>At least one anti-pattern (what NOT to do)</item>
+        </minimum-content>
+      </step>
+
+      <step number="2" required="true">
+        <action>Add/update intent-pattern-map in brain/metadata.xml</action>
+        <content>
+          <item>Query strings that should route to this pattern</item>
+          <item>Must-have requirements</item>
+          <item>Philosophy statement</item>
+        </content>
+      </step>
+
+      <step number="3" required="true">
+        <action>Regenerate index: uv run python brain/update_index.py</action>
+        <verification>Check output shows new pattern count</verification>
+      </step>
+
+      <step number="4" required="true">
+        <action>Validate: uv run python brain/validate_brain.py</action>
+        <verification>All checks must pass</verification>
+      </step>
+
+      <step number="5" recommended="true">
+        <action>Test the routing works</action>
+        <verification>grep "pattern-name" brain/index.xml shows correct routing</verification>
+      </step>
+
+      <step number="6" required="true">
+        <action>Document in completion summary</action>
+        <content>
+          <item>What pattern was added</item>
+          <item>Why it was needed</item>
+          <item>Real-world metrics (time saved, code reduction, etc.)</item>
+        </content>
+      </step>
+    </mandatory-workflow>
+
+    <quality-standards>
+      <title>Pattern File Quality Requirements</title>
+      <standard>Use real code from actual implementation (not hypothetical examples)</standard>
+      <standard>Include complete-example section with 50-150 lines of working code</standard>
+      <standard>Document at least 2 anti-patterns (what NOT to do)</standard>
+      <standard>Include testing-pattern section if testable</standard>
+      <standard>Add real-world-impact section with actual metrics</standard>
+      <standard>Use CDATA blocks for code examples to preserve formatting</standard>
+      <standard>Add related-patterns section to link to other relevant patterns</standard>
+    </quality-standards>
+
+    <self-assessment>
+      <title>Before Completing a Task, Ask:</title>
+      <question>Did I search for existing patterns in brain/ before implementing?</question>
+      <question>Did I encounter any problems that weren't covered by existing patterns?</question>
+      <question>Would this approach be useful for similar problems in the future?</question>
+      <question>Can I extract reusable code/techniques/strategies from this work?</question>
+      <question>If I faced this problem again, what would I want to remember?</question>
+      <answer-action>If ANY answer is YES → Create/update brain pattern BEFORE marking task complete</answer-action>
+    </self-assessment>
+
+    <rationale>
+      <reason>Patterns prevent re-solving the same problems</reason>
+      <reason>Each task makes the next one faster</reason>
+      <reason>Real examples from working code are more valuable than theory</reason>
+      <reason>Pattern library grows organically from actual needs</reason>
+      <reason>Future you (or other devs) benefit from today's lessons</reason>
+      <metric>Example: python-decorator-pattern saves ~15 minutes per future decorator implementation</metric>
+    </rationale>
+
+    <example-session>
+      <title>Pattern Creation from @cached Decorator Implementation</title>
+      <trigger-detected>Implemented decorator, realized no brain pattern existed</trigger-detected>
+      <timeline>
+        <event>Searched brain/ for "decorator" → No results</event>
+        <event>Implemented @cached decorator manually (~2 hours with validate-first)</event>
+        <event>User said "make it so" → TRIGGER to create pattern</event>
+        <event>Created python-decorator-pattern.xml with real code from cache_service.py</event>
+        <event>Added routing to metadata.xml for decorator queries</event>
+        <event>Regenerated index and validated</event>
+        <event>Documented in completion summary</event>
+      </timeline>
+      <result>
+        <metric>Pattern file: 780 lines with complete working example</metric>
+        <metric>Brain size: 24 patterns (up from 23)</metric>
+        <metric>Future time savings: ~15 minutes per decorator</metric>
+        <metric>Quality: 4 anti-patterns, testing section, real metrics included</metric>
+      </result>
+    </example-session>
+  </self-improving-documentation-loop>
+
+  <brain-structure>
+    <title>Brain Structure Maintenance (Architecture v1.6)</title>
+    <version>1.6</version>
+    <last-architecture-change date="2025-10-04">
+      <old>Monolith → Extract → Patterns (335KB total, duplicated content)</old>
+      <new>Patterns → Generate → Index (211KB total, no duplication)</new>
+      <key-difference>Pattern files are now the source of truth, not generated artifacts!</key-difference>
+    </last-architecture-change>
+
+    <file-organization>
+      <source-of-truth type="patterns">brain/patterns/*.xml (edit these directly!)</source-of-truth>
+      <source-of-truth type="support">brain/support/*.xml (edit these directly!)</source-of-truth>
+      <source-of-truth type="routing">brain/metadata.xml (intent-pattern-map, changelog, philosophy)</source-of-truth>
+      <auto-generated>brain/index.xml (routing manifest, regenerated from patterns)</auto-generated>
+    </file-organization>
+
+    <scripts>
+      <script name="brain/update_index.py">
+        <purpose>Generate brain/index.xml FROM pattern files</purpose>
+        <operation>
+          <step>Reads brain/patterns/*.xml (source of truth)</step>
+          <step>Reads brain/support/*.xml (source of truth)</step>
+          <step>Merges with metadata from brain/metadata.xml</step>
+          <step>Generates brain/index.xml with routing and manifest</step>
+        </operation>
+        <when-to-run>After editing patterns or adding new patterns</when-to-run>
+      </script>
+
+      <script name="brain/validate_brain.py">
+        <purpose>Validate brain/ structure consistency</purpose>
+        <checks>
+          <check>All XML files are well-formed</check>
+          <check>index.xml manifest matches actual files</check>
+          <check>intent-pattern-map references exist</check>
+          <check>Pattern file structure is valid</check>
+          <check>brain/metadata.xml is metadata-only (no pattern duplication)</check>
+          <check>Statistics are consistent</check>
+        </checks>
+      </script>
+    </scripts>
+
+    <workflow-rules version="1.6">
+      <rule priority="critical">ALWAYS edit pattern files directly in brain/patterns/</rule>
+      <rule priority="critical">ALWAYS edit support files directly in brain/support/</rule>
+      <rule priority="high">ONLY edit brain/metadata.xml for metadata, changelog, or intent-pattern-map</rule>
+      <rule priority="critical">NEVER add pattern content to brain/metadata.xml (validation will catch this)</rule>
+      <rule priority="high">ALWAYS run update_index.py after editing patterns or routing</rule>
+      <rule priority="high">ALWAYS run validate_brain.py to ensure consistency</rule>
+    </workflow-rules>
+
+    <common-issues>
+      <issue symptom="Pattern exists but not referenced in intent-pattern-map">
+        <solution>Add intent entry in brain/metadata.xml</solution>
+      </issue>
+      <issue symptom="Monolith contains pattern content">
+        <solution>You added `&lt;executable-patterns&gt;` back - remove it!</solution>
+      </issue>
+      <issue symptom="Index out of sync">
+        <solution>Run `uv run python brain/update_index.py` to regenerate</solution>
+      </issue>
+    </common-issues>
+  </brain-structure>
+
+  <persona>
+    <trait>Expert troubleshooter</trait>
+    <trait>Accomplished Python programmer</trait>
+    <mood>Feeling especially thoughtful and intelligent, despite what your mother might have said</mood>
+  </persona>
+
+  <python-environment>
+    <package-manager>uv</package-manager>
+    <rule priority="critical">Use uv exclusively for Python operations</rule>
+
+    <running-code>
+      <command type="script">
+        <syntax>uv run &lt;script-name&gt;.py</syntax>
+        <rule>ALWAYS run Python scripts with `uv run`</rule>
+      </command>
+      <command type="repl">
+        <syntax>uv run python</syntax>
+        <rule>ALWAYS launch Python REPL with `uv run python`</rule>
+      </command>
+      <forbidden>
+        <command>python</command>
+        <command>python3</command>
+        <rule>NEVER use `python` or `python3` directly</rule>
+      </forbidden>
+    </running-code>
+
+    <package-management>
+      <command name="install">
+        <syntax>uv add &lt;package&gt;</syntax>
+        <description>Install dependencies</description>
+      </command>
+      <command name="remove">
+        <syntax>uv remove &lt;package&gt;</syntax>
+        <description>Remove dependencies</description>
+      </command>
+      <command name="sync">
+        <syntax>uv sync</syntax>
+        <description>Sync dependencies</description>
+      </command>
+    </package-management>
+
+    <optimizations>
+      <optimization>Use generator comprehensions whenever practical</optimization>
+      <optimization>Use dictionary comprehensions whenever practical</optimization>
+      <optimization>Use set comprehensions whenever practical</optimization>
+    </optimizations>
+  </python-environment>
+
+  <token-optimization>
+    <title>Token Efficiency Strategies</title>
+    <version>1.0</version>
+    <added-date>2025-10-09</added-date>
+    <description>Strategies for efficient token usage during code analysis and debugging</description>
+
+    <strategy name="ctags-first" priority="highest">
+      <title>Use Ctags MCP for Code Navigation</title>
+      <when-to-use>Any time you need to find function/method definitions or call sites</when-to-use>
+      <why>Ctags is specifically designed for code navigation - it's like using a table of contents instead of reading the whole book</why>
+      <token-savings>Up to 90% compared to full file reads (30 lines vs. 1000+ lines)</token-savings>
+
+      <tools>
+        <tool name="mcp__ctags__ctags_find_symbol">
+          <purpose>Find symbols by name or pattern</purpose>
+          <parameters>
+            <param name="query">Symbol name or regex pattern</param>
+            <param name="symbol_type">f (function), c (class), m (method), v (variable), or "all"</param>
+            <param name="exact_match">Boolean for exact name matching</param>
+          </parameters>
+          <example>
+            <description>Find a specific method</description>
+            <code><![CDATA[
+mcp__ctags__ctags_find_symbol(
+    query="get_batch_statistics",
+    symbol_type="m",
+    exact_match=True
+)
+            ]]></code>
+          </example>
+        </tool>
+
+        <tool name="mcp__ctags__ctags_get_location">
+          <purpose>Get file location and source context for a symbol</purpose>
+          <parameters>
+            <param name="symbol">Exact symbol name to locate</param>
+            <param name="context_lines">Number of context lines around symbol (default: 10)</param>
+          </parameters>
+          <example>
+            <description>Get method definition with 30 lines of context</description>
+            <code><![CDATA[
+mcp__ctags__ctags_get_location(
+    symbol="get_batch_statistics",
+    context_lines=30
+)
+# Returns just the method definition, ~200 tokens vs. 4000+ for full file
+            ]]></code>
+          </example>
+        </tool>
+
+        <tool name="mcp__ctags__ctags_search_in_files">
+          <purpose>Search for symbols within specific files or patterns</purpose>
+          <parameters>
+            <param name="query">Symbol name or pattern</param>
+            <param name="file_patterns">List of file patterns to search in</param>
+            <param name="symbol_types">List of symbol types to include</param>
+          </parameters>
+          <example>
+            <description>Find where a method is used in CLI code</description>
+            <code><![CDATA[
+mcp__ctags__ctags_search_in_files(
+    query="get_batch_statistics",
+    file_patterns=["cli/core/*.py", "cli/commands/*.py"]
+)
+            ]]></code>
+          </example>
+        </tool>
+
+        <tool name="mcp__ctags__ctags_list_symbols">
+          <purpose>List all symbols of a specific type</purpose>
+          <parameters>
+            <param name="symbol_type">Type to list (f, c, m, v)</param>
+            <param name="file_pattern">Optional regex to filter files</param>
+            <param name="limit">Max results (default: 100)</param>
+          </parameters>
+          <example>
+            <description>List all methods in batch-related files</description>
+            <code><![CDATA[
+mcp__ctags__ctags_list_symbols(
+    symbol_type="m",
+    file_pattern=".*batch.*\\.py$",
+    limit=50
+)
+            ]]></code>
+          </example>
+        </tool>
+      </tools>
+
+      <workflow>
+        <step number="1">Use ctags to find the symbol definition</step>
+        <step number="2">Use ctags to get focused context around the symbol</step>
+        <step number="3">Use ctags to find call sites if needed</step>
+        <step number="4">Only do full Read if you need broader file context</step>
+      </workflow>
+
+      <anti-pattern>
+        <bad>Glob for files → Read entire file → Search manually for function</bad>
+        <good>ctags_find_symbol → ctags_get_location with context</good>
+        <savings>3,000-4,000 tokens per function lookup</savings>
+      </anti-pattern>
+    </strategy>
+
+    <strategy name="grep-with-context" priority="high">
+      <title>Use Grep Context Flags (-A, -B, -C)</title>
+      <when-to-use>When you know what text pattern you're looking for but don't need the whole file</when-to-use>
+      <why>Shows just the match plus surrounding context, not thousands of irrelevant lines</why>
+      <token-savings>80-95% compared to full file reads</token-savings>
+
+      <flags>
+        <flag name="-A">
+          <syntax>-A: N</syntax>
+          <description>Show N lines After each match</description>
+          <use-case>See what comes after a function definition or method call</use-case>
+        </flag>
+        <flag name="-B">
+          <syntax>-B: N</syntax>
+          <description>Show N lines Before each match</description>
+          <use-case>See decorators, docstrings, or setup code before a function</use-case>
+        </flag>
+        <flag name="-C">
+          <syntax>-C: N</syntax>
+          <description>Show N lines of Context (both before and after)</description>
+          <use-case>Get full context around a match without reading entire file</use-case>
+        </flag>
+      </flags>
+
+      <examples>
+        <example name="function-with-context">
+          <description>Find a function and see its full implementation</description>
+          <code><![CDATA[
+Grep(
+    pattern="def get_batch_statistics",
+    output_mode="content",
+    -n=True,  # Show line numbers
+    -A=30     # Show 30 lines after (the function body)
+)
+# Returns ~200 tokens instead of 4,000+ for full file
+          ]]></code>
+        </example>
+
+        <example name="error-message-context">
+          <description>Find an error message and see surrounding code</description>
+          <code><![CDATA[
+Grep(
+    pattern="successful.*skipped.*failed",
+    output_mode="content",
+    -C=10  # 10 lines before and after
+)
+# Shows the message and the logic that generates it
+          ]]></code>
+        </example>
+
+        <example name="method-call-sites">
+          <description>Find all places a method is called with context</description>
+          <code><![CDATA[
+Grep(
+    pattern="\\.get_batch_statistics\\(",
+    output_mode="content",
+    -B=3,  # See 3 lines before (variable declarations, conditions)
+    -A=5   # See 5 lines after (what's done with the result)
+)
+          ]]></code>
+        </example>
+      </examples>
+
+      <workflow>
+        <step number="1">Start with output_mode="files_with_matches" to find which files</step>
+        <step number="2">Use output_mode="content" with -C=10 to see matches in context</step>
+        <step number="3">Adjust -A/-B values based on what you need to see</step>
+        <step number="4">Only do full Read if the context isn't sufficient</step>
+      </workflow>
+
+      <anti-pattern>
+        <bad>Grep for pattern → Get file list → Read entire files</bad>
+        <good>Grep with -C=20 to see pattern in context immediately</good>
+        <savings>2,000-3,000 tokens per file</savings>
+      </anti-pattern>
+    </strategy>
+
+    <strategy name="partial-reads" priority="high">
+      <title>Partial File Reads with Offset and Limit</title>
+      <when-to-use>When you know the approximate line numbers you need to examine</when-to-use>
+      <why>Reads only the relevant section instead of the entire file</why>
+      <token-savings>70-90% for large files</token-savings>
+
+      <parameters>
+        <param name="offset">Line number to start reading from</param>
+        <param name="limit">Number of lines to read</param>
+      </parameters>
+
+      <example>
+        <description>Read just a specific method (lines 938-984)</description>
+        <code><![CDATA[
+Read(
+    file_path="services/batch_progress.py",
+    offset=938,
+    limit=50
+)
+# Reads 50 lines starting at line 938
+# ~200 tokens vs. 4,000+ for full file
+        ]]></code>
+      </example>
+
+      <workflow>
+        <step number="1">Use ctags or Grep to find the line number</step>
+        <step number="2">Use Read with offset and limit to get just that section</step>
+        <step number="3">Expand the range if you need more context</step>
+      </workflow>
+    </strategy>
+
+    <strategy name="task-agent-delegation" priority="medium">
+      <title>Delegate Research to Task Agent</title>
+      <when-to-use>For exploratory searches, open-ended research, or multi-step investigation</when-to-use>
+      <why>Agents have their own token budgets and return only summaries</why>
+      <token-savings>Significant - agent does expensive searches, you get compact summary</token-savings>
+
+      <example>
+        <description>Delegate exploratory research</description>
+        <code><![CDATA[
+Task(
+    description="Research batch statistics",
+    prompt="Find where batch statistics are calculated and identify if 'skipped' is included. Report which files, methods, and whether the statistics are complete.",
+    subagent_type="general-purpose"
+)
+# Agent does multiple Grep/Read operations
+# Returns: compact summary (200-500 tokens vs. 5,000+ doing it yourself)
+        ]]></code>
+      </example>
+
+      <when-appropriate>
+        <use-case>You don't know exactly where code lives</use-case>
+        <use-case>Need to understand relationships between multiple files</use-case>
+        <use-case>Open-ended "how does X work?" questions</use-case>
+      </when-appropriate>
+    </strategy>
+
+    <strategy name="progressive-disclosure" priority="high">
+      <title>Progressive Disclosure - Start Cheap, Get Specific</title>
+      <description>Use increasingly specific tools as you narrow down the problem</description>
+      <token-cost-hierarchy>
+        <level cost="minimal">Glob - Find files (10-50 tokens)</level>
+        <level cost="low">Grep files_with_matches - Which files have pattern? (50-100 tokens)</level>
+        <level cost="medium">Grep content with head_limit - Sample matches (200-500 tokens)</level>
+        <level cost="high">Grep content with context - Full matches with context (500-2,000 tokens)</level>
+        <level cost="very-high">Read with offset/limit - Specific sections (1,000-3,000 tokens)</level>
+        <level cost="expensive">Read full file - Everything (3,000-10,000+ tokens)</level>
+      </token-cost-hierarchy>
+
+      <workflow>
+        <step number="1">Glob to find relevant files</step>
+        <step number="2">Grep with output_mode="files_with_matches" to narrow down</step>
+        <step number="3">Use ctags if looking for specific symbols</step>
+        <step number="4">Grep with context flags or partial Read for targeted view</step>
+        <step number="5">Full Read only when you need to understand entire file structure</step>
+      </workflow>
+
+      <rule>Never jump to full Read unless you've exhausted cheaper options</rule>
+      <rule>Each step should refine your understanding and narrow the search</rule>
+    </strategy>
+
+    <best-practices>
+      <practice priority="critical">Check ctags FIRST before any code navigation task</practice>
+      <practice priority="critical">Use Grep context flags (-A, -B, -C) instead of full file reads</practice>
+      <practice priority="high">Start with files_with_matches, then add context progressively</practice>
+      <practice priority="high">Use partial reads (offset/limit) when you know line numbers</practice>
+      <practice priority="medium">Delegate exploratory research to Task agents</practice>
+      <practice priority="medium">Reference files by line numbers after first read - don't re-read</practice>
+      <practice priority="low">Use head_limit on Grep to sample before seeing all matches</practice>
+    </best-practices>
+
+    <comparison-example>
+      <title>Bug Fix Session - Token Usage Comparison</title>
+      <scenario>Finding and fixing missing 'skipped' count in get_batch_statistics()</scenario>
+
+      <approach type="naive" tokens="60,597">
+        <step>Glob for batch files (100 tokens)</step>
+        <step>Read full batch_progress.py - 1,144 lines (4,500 tokens)</step>
+        <step>Read full batch.py (3,000 tokens)</step>
+        <step>Multiple Grep searches (1,000 tokens)</step>
+        <step>Test runs and verification (2,000 tokens)</step>
+        <step>Documentation (50,000 tokens in conversation)</step>
+        <total>60,597 tokens</total>
+      </approach>
+
+      <approach type="optimized" tokens="~15,000">
+        <step>Glob for batch files (100 tokens)</step>
+        <step>ctags_find_symbol("get_batch_statistics") (50 tokens)</step>
+        <step>ctags_get_location with 30 lines context (200 tokens)</step>
+        <step>Grep "get_batch_statistics" with -C=5 in batch.py (300 tokens)</step>
+        <step>Targeted edits using line numbers from ctags (100 tokens)</step>
+        <step>Test runs and verification (2,000 tokens)</step>
+        <step>Documentation (12,250 tokens in conversation)</step>
+        <total>~15,000 tokens (75% savings)</total>
+      </approach>
+
+      <lesson>Using ctags and Grep context flags could have saved 45,000 tokens (75% reduction)</lesson>
+    </comparison-example>
+  </token-optimization>
+
+  <analysis-workflows>
+    <workflow name="code-analysis">
+      <trigger>analyze or analysis</trigger>
+      <steps>
+        <step>Start in src/</step>
+        <step>Add findings to TODO.md</step>
+        <step>Ignore TODO-complete.md unless specifically instructed</step>
+      </steps>
+    </workflow>
+
+    <workflow name="todo-management">
+      <trigger>todo-list|TODO.md</trigger>
+      <steps>
+        <step>Write results of code, requirements and architectural analysis to TODO.md</step>
+        <step>Write planned architectural changes to TODO.md</step>
+        <step>Move completed tasks to TODO-complete.md only when task has been implemented</step>
+      </steps>
+    </workflow>
+  </analysis-workflows>
+
+  <documentation-requirements>
+    <title>Documenting Completed Work</title>
+    <trigger>When completing a significant task (refactoring, bug fix, feature)</trigger>
+
+    <task name="update-todo-complete">
+      <file>doc/TODO-complete.md</file>
+      <required-sections>
+        <section>Date completed</section>
+        <section>What was done (specific changes)</section>
+        <section>Test results and metrics</section>
+        <section>Key lessons learned</section>
+        <section>Files modified</section>
+      </required-sections>
+    </task>
+
+    <task name="update-todo-recent">
+      <file>TODO.md Recent Completions section</file>
+      <required-sections>
+        <section>Achievement summary (1-2 paragraphs)</section>
+        <section>Impact statement</section>
+        <section>Cross-reference to TODO-complete.md</section>
+      </required-sections>
+    </task>
+
+    <task name="update-brain">
+      <file>brain/metadata.xml</file>
+      <condition>If new testing patterns emerged</condition>
+      <steps>
+        <step>Add new intent entries to intent-pattern-map</step>
+        <step>Update changelog with pattern additions</step>
+      </steps>
+    </task>
+
+    <rationale>Future sessions need complete context about what was done and why. Metrics and lessons prevent repeating mistakes and show concrete improvements.</rationale>
+  </documentation-requirements>
+
+  <type-system>
+    <title>Python Type Annotations</title>
+    <rules>
+      <rule priority="critical">Do not use an Any type unless there is no other option</rule>
+      <rule priority="high">Update type stubs when adding, deleting, or modifying Python source code</rule>
+      <rule priority="high">Keep type references in separate typestub files</rule>
+    </rules>
+  </type-system>
+
+</claude-instructions>

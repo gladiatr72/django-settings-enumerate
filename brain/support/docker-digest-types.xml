@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<support-document>
+  <meta>
+    <id>docker-digest-types</id>
+    <version>1.0</version>
+    <category>architecture-reference</category>
+    <created>2025-11-11</created>
+    <status>active</status>
+    <tags>
+      <tag>docker</tag>
+      <tag>digest</tag>
+      <tag>multi-arch</tag>
+      <tag>ecr</tag>
+      <tag>architecture</tag>
+    </tags>
+  </meta>
+
+  <overview>
+    <title>Docker Digest Types and Their Uses</title>
+    <description>
+      Docker supports multiple digest types that serve different purposes.
+      Confusing these types leads to incorrect image comparisons and transfer logic bugs.
+      This document defines each type and when to use them.
+    </description>
+    <critical-principle>
+      Manifest digests and platform-specific digests are NEVER directly comparable.
+      Comparing them will always return false for multi-arch images.
+    </critical-principle>
+  </overview>
+
+  <digest-types>
+    <type name="manifest-digest" category="multi-architecture">
+      <also-known-as>
+        <name>Manifest list digest</name>
+        <name>Fat manifest digest</name>
+        <name>Multi-arch digest</name>
+      </also-known-as>
+
+      <definition>
+        SHA256 hash of the manifest list that references multiple platform-specific manifests.
+        Points to a manifest list, not an actual image layer.
+      </definition>
+
+      <structure>
+        <![CDATA[
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.docker.distribution.manifest.list.v2+json",
+  "manifests": [
+    {
+      "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+      "size": 1234,
+      "digest": "sha256:abc...",  ← Platform-specific digest for linux/amd64
+      "platform": {"architecture": "amd64", "os": "linux"}
+    },
+    {
+      "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+      "size": 5678,
+      "digest": "sha256:def...",  ← Platform-specific digest for linux/arm64
+      "platform": {"architecture": "arm64", "os": "linux"}
+    }
+  ]
+}
+        ]]>
+      </structure>
+
+      <characteristics>
+        <characteristic>Returned by ECR describe_images API (image_digest field)</characteristic>
+        <characteristic>Returned by docker manifest inspect without platform flag</characteristic>
+        <characteristic>Changes when any platform variant is updated</characteristic>
+        <characteristic>Cannot be directly pulled - must resolve to platform-specific digest first</characteristic>
+      </characteristics>
+
+      <when-to-use>
+        <use-case>Checking if image tag exists in registry (any platform)</use-case>
+        <use-case>Comparing if entire multi-arch bundle changed</use-case>
+        <use-case>Repository statistics and inventory</use-case>
+      </when-to-use>
+
+      <when-not-to-use>
+        <anti-use>❌ Comparing with platform-specific digest from source</anti-use>
+        <anti-use>❌ Determining if specific platform image changed</anti-use>
+        <anti-use>❌ Skip-if-present logic for single platform</anti-use>
+      </when-not-to-use>
+
+      <example-value>sha256:81316365dc0b713eddddfbf9b8907b2939676e6c0e12beec0f9625f202a36d16</example-value>
+    </type>
+
+    <type name="platform-specific-digest" category="single-architecture">
+      <also-known-as>
+        <name>Image manifest digest</name>
+        <name>RepoDigest</name>
+        <name>Architecture-specific digest</name>
+      </also-known-as>
+
+      <definition>
+        SHA256 hash of the single-platform manifest that references actual image layers.
+        Points to a specific architecture variant (e.g., linux/amd64).
+      </definition>
+
+      <structure>
+        <![CDATA[
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+  "config": {
+    "digest": "sha256:config..."
+  },
+  "layers": [
+    {"digest": "sha256:layer1..."},
+    {"digest": "sha256:layer2..."}
+  ]
+}
+        ]]>
+      </structure>
+
+      <characteristics>
+        <characteristic>Returned by docker inspect (RepoDigests field)</characteristic>
+        <characteristic>Returned by docker buildx imagetools inspect --raw</characteristic>
+        <characteristic>Returned by docker manifest inspect --platform=linux/amd64</characteristic>
+        <characteristic>Specific to one platform (os/architecture combination)</characteristic>
+        <characteristic>Can be directly pulled and run</characteristic>
+      </characteristics>
+
+      <when-to-use>
+        <use-case>Comparing if specific platform image changed</use-case>
+        <use-case>Skip-if-present logic (must compare same platform on both sides)</use-case>
+        <use-case>Determining if image layers are identical</use-case>
+        <use-case>Platform-aware caching decisions</use-case>
+      </when-to-use>
+
+      <when-not-to-use>
+        <anti-use>❌ Comparing with manifest digest from registry</anti-use>
+        <anti-use>❌ Cross-platform comparison (linux/amd64 vs linux/arm64)</anti-use>
+      </when-not-to-use>
+
+      <example-value>sha256:058a3ee5b133456789abcdef123456789abcdef123456789ab</example-value>
+    </type>
+
+    <type name="config-digest" category="internal">
+      <definition>
+        SHA256 hash of the image configuration JSON (contains layer IDs, environment, entrypoint, etc.).
+        Part of the platform-specific manifest but not used for external comparisons.
+      </definition>
+
+      <when-to-use>
+        <use-case>Internal Docker engine layer cache lookups</use-case>
+        <use-case>Debugging layer sharing issues</use-case>
+      </when-to-use>
+
+      <when-not-to-use>
+        <anti-use>❌ Image transfer decisions</anti-use>
+        <anti-use>❌ Skip-if-present logic</anti-use>
+        <anti-use>❌ Registry comparisons</anti-use>
+      </when-not-to-use>
+    </type>
+  </digest-types>
+
+  <comparison-rules>
+    <rule name="same-type-comparison" valid="true">
+      <description>Only compare digests of the same type</description>
+      <example>Manifest digest vs Manifest digest ✅</example>
+      <example>Platform-specific digest vs Platform-specific digest ✅</example>
+    </rule>
+
+    <rule name="cross-type-comparison" valid="false">
+      <description>NEVER compare digests of different types</description>
+      <example>Manifest digest vs Platform-specific digest ❌</example>
+      <consequence>Always returns false for multi-arch images</consequence>
+      <real-world-bug>src/ecreshore/services/image_presence_checker.py:844 (2025-10-12)</real-world-bug>
+    </rule>
+
+    <rule name="same-platform-requirement" valid="true">
+      <description>When comparing platform-specific digests, both must be from same platform</description>
+      <example>linux/amd64 source vs linux/amd64 target ✅</example>
+      <example>linux/amd64 source vs linux/arm64 target ❌</example>
+    </rule>
+  </comparison-rules>
+
+  <extraction-methods>
+    <method name="ecr-api" returns="manifest-digest">
+      <api>boto3.client('ecr').describe_images()</api>
+      <field>imageDetails[].imageDigest</field>
+      <type>Manifest digest (multi-arch)</type>
+      <use-for>Checking image existence, repository stats</use-for>
+    </method>
+
+    <method name="docker-inspect" returns="platform-specific-digest">
+      <command>docker inspect IMAGE_NAME</command>
+      <field>RepoDigests[]</field>
+      <type>Platform-specific digest</type>
+      <use-for>Local image comparison</use-for>
+      <caveat>Only works for locally pulled images</caveat>
+    </method>
+
+    <method name="buildx-imagetools" returns="platform-specific-digest">
+      <command>docker buildx imagetools inspect --raw IMAGE:TAG | jq -r '.manifests[] | select(.platform.architecture=="amd64") | .digest'</command>
+      <type>Platform-specific digest for specified platform</type>
+      <use-for>Remote image inspection without pull</use-for>
+      <advantage>Works with any registry, no local pull required</advantage>
+      <implementation>src/ecreshore/services/digest_verification.py::get_platform_digests_from_buildx</implementation>
+    </method>
+
+    <method name="manifest-inspect-with-platform" returns="platform-specific-digest">
+      <command>docker manifest inspect --platform=linux/amd64 IMAGE:TAG</command>
+      <type>Platform-specific manifest digest</type>
+      <use-for>Platform-specific remote inspection</use-for>
+      <caveat>Requires Docker experimental features enabled</caveat>
+    </method>
+  </extraction-methods>
+
+  <architectural-patterns>
+    <pattern name="symmetric-digest-extraction">
+      <principle>Source and target digest extraction must use identical methods</principle>
+      <implementation>
+        <![CDATA[
+# CORRECT: Both sides use get_platform_digests()
+async def get_source_platform_specific_digest(...):
+    result = await get_platform_digests(docker_client, source_image, tag)
+    return result.get_any_digest()
+
+async def get_target_platform_specific_digest(...):
+    result = await get_platform_digests(docker_client, ecr_image, tag)
+    return result.get_any_digest()
+        ]]>
+      </implementation>
+    </pattern>
+
+    <pattern name="fallback-with-warning">
+      <principle>If platform-specific extraction fails, fall back to manifest digest with clear logging</principle>
+      <implementation>
+        <![CDATA[
+result = await get_platform_digests(docker_client, image, tag)
+if result.success:
+    return result.get_any_digest()  # Platform-specific
+else:
+    logger.warning(
+        "Platform extraction failed, falling back to manifest digest. "
+        "This may cause false negatives for multi-arch images."
+    )
+    return manifest_digest
+        ]]>
+      </implementation>
+    </pattern>
+  </architectural-patterns>
+
+  <common-mistakes>
+    <mistake severity="high">
+      <description>Comparing ECR API digest (manifest) with Docker inspect digest (platform-specific)</description>
+      <symptom>Skip-if-present logic always transfers images even when they exist</symptom>
+      <fix>Use get_platform_digests() for both source and target</fix>
+    </mistake>
+
+    <mistake severity="medium">
+      <description>Assuming ECR API digest represents actual image content</description>
+      <truth>Manifest digest changes if ANY platform variant changes, even if your platform didn't</truth>
+      <fix>Extract platform-specific digest for your target platform only</fix>
+    </mistake>
+
+    <mistake severity="medium">
+      <description>Comparing platform-specific digests from different platforms</description>
+      <symptom>Identical images report as different</symptom>
+      <fix>Ensure both source and target use same platform (e.g., linux/amd64)</fix>
+    </mistake>
+  </common-mistakes>
+
+  <testing-guidelines>
+    <guideline>
+      <title>Test Digest Type Mismatch Detection</title>
+      <test>Verify comparing manifest digest with platform-specific digest returns False</test>
+      <implementation>tests/test_image_presence_checker.py::test_platform_vs_multiarch_digest_mismatch_prevention</implementation>
+    </guideline>
+
+    <guideline>
+      <title>Test Method Implementation Contract</title>
+      <test>Verify methods named *_platform_specific_digest actually call get_platform_digests()</test>
+      <implementation>tests/test_image_presence_checker.py::TestPlatformSpecificDigestIntegration</implementation>
+    </guideline>
+
+    <guideline>
+      <title>Test Source/Target Symmetry</title>
+      <test>Verify source and target methods use identical extraction approach</test>
+      <implementation>tests/test_image_presence_checker.py::test_source_and_target_symmetry</implementation>
+    </guideline>
+  </testing-guidelines>
+
+  <references>
+    <reference type="docker-docs">https://docs.docker.com/registry/spec/manifest-v2-2/</reference>
+    <reference type="oci-spec">https://github.com/opencontainers/image-spec/blob/main/image-index.md</reference>
+    <reference type="pattern">brain/patterns/method-contract-verification-pattern.xml</reference>
+    <reference type="incident">Digest comparison regression 2025-10-12 to 2025-11-11</reference>
+  </references>
+</support-document>

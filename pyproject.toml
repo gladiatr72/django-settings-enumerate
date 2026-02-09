@@ -1,0 +1,9 @@
+[project]
+name = "django-settings-enumerate"
+version = "0.1.0"
+description = "django management command to dump an ordered list of settings"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "django>=4.2",
+]

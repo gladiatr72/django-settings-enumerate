@@ -1,0 +1,269 @@
+<pattern-file>
+  <meta>
+    <pattern-id>cache-aware-test-pattern</pattern-id>
+    <source>Lesson learned from Phase 3B test failures (2025-10-14)</source>
+    <version>1.0</version>
+    <created>2025-10-14</created>
+  </meta>
+  <pattern>
+      <name>Testing Code with Caching</name>
+      <when>Writing tests for code that uses cache_service, get_cache(), or any caching mechanism</when>
+      <when-not>Testing code with no caching layer</when-not>
+
+      <problem>
+        <description>
+          When code uses caching, tests can interfere with each other through cache pollution.
+          Cache keys may not include all distinguishing factors, causing tests with similar
+          parameters to hit stale cached results from previous tests.
+        </description>
+        <real-world-example>
+          Phase 3B skip decision cache uses "image_name:tag" as cache key but NOT digests.
+          Test A: Checks nginx:latest (digest ABC) → caches "should_skip=True"
+          Test B: Checks nginx:latest (digest XYZ) → hits cache, returns "should_skip=True" WRONG!
+
+          Result: Test B expects False but gets True. Test passes in isolation, fails when run after Test A.
+        </real-world-example>
+      </problem>
+
+      <complete-example>
+        <file>tests/test_skip_if_present_fast.py</file>
+        <code><![CDATA[
+"""Fast unit tests with cache-aware testing patterns."""
+
+import pytest
+from src.ecreshore.services.image_presence_checker import ImagePresenceChecker
+from src.ecreshore.services.ecr_repository import ECRRepositoryService
+from src.ecreshore.services.cache_manager import reset_caches
+
+# CRITICAL: Cache reset fixture with autouse=True for ALL tests
+@pytest.fixture(autouse=True)
+async def reset_cache():
+    """Reset cache state before and after each test to prevent cache pollution."""
+    reset_caches()
+    yield
+    reset_caches()
+
+
+class TestSkipIfPresentFast:
+    """Tests for skip-if-present logic with caching."""
+
+    @pytest.mark.asyncio
+    async def test_should_skip_when_digest_matches(
+        self,
+        mock_ecr_existing_image,
+        mock_docker_source_digest,
+        patch_ecr_check,
+        patch_source_digest
+    ):
+        """Test skip decision when target exists with matching digest.
+
+        This test CACHES the result (should_skip=True).
+        Subsequent tests with same image names need force_refresh=True.
+        """
+        ecr_service = ECRRepositoryService(region_name="us-east-2", registry_id="123456789012")
+        checker = ImagePresenceChecker(ecr_service)
+
+        with patch_ecr_check(mock_ecr_existing_image), \
+             patch_source_digest(mock_docker_source_digest):
+
+            result = await checker.should_skip_transfer(
+                docker_client=None,
+                source_image="ghcr.io/fluxcd/helm-controller",
+                source_tag="v1.3.0",
+                target_repository="helm-controller",
+                target_tag="v1.3.0"
+                # NO force_refresh - allow caching for normal flow test
+            )
+
+        assert result["should_skip"] is True
+        assert "matching digest" in result["reason"]
+
+    @pytest.mark.asyncio
+    async def test_should_not_skip_when_digest_mismatch(
+        self,
+        mock_ecr_existing_image,
+        mock_docker_source_digest_different,  # Returns DIFFERENT digest
+        patch_ecr_check,
+        patch_source_digest
+    ):
+        """Test transfer proceeds when source and target digests differ.
+
+        CRITICAL: Uses force_refresh=True because:
+        - Previous test cached result for same image names
+        - Cache key is image_name:tag, NOT digest
+        - Without force_refresh, would hit stale cache
+        - We're testing digest comparison logic, not cache behavior
+        """
+        ecr_service = ECRRepositoryService(region_name="us-east-2", registry_id="123456789012")
+        checker = ImagePresenceChecker(ecr_service)
+
+        with patch_ecr_check(mock_ecr_existing_image), \
+             patch_source_digest(mock_docker_source_digest_different):
+
+            result = await checker.should_skip_transfer(
+                docker_client=None,
+                source_image="ghcr.io/fluxcd/helm-controller",  # Same name as previous test
+                source_tag="v1.3.0",  # Same tag as previous test
+                target_repository="helm-controller",
+                target_tag="v1.3.0",
+                force_refresh=True  # Bypass cache to test actual digest comparison
+            )
+
+        # Real comparison algorithm detected mismatch
+        assert result["should_skip"] is False
+        assert "different content" in result["reason"]
+        assert result["digests_match"] is False
+]]></code>
+      </complete-example>
+
+      <critical-rules>
+        <rule>ALWAYS use cache reset fixture with autouse=True when testing cached code</rule>
+        <rule>Use force_refresh=True (or equivalent) to bypass cache and test actual logic</rule>
+        <rule>Understand cache key composition - know what makes keys unique/collide</rule>
+        <rule>Tests sharing cache keys will interfere - use force_refresh or different test data</rule>
+        <rule>Test cache behavior separately from business logic</rule>
+        <rule>Document in test docstring why force_refresh is or isn't used</rule>
+      </critical-rules>
+
+      <cache-testing-strategies>
+        <strategy name="cache-reset-fixture">
+          <when>Testing any code that uses caching</when>
+          <implementation>
+            <code><![CDATA[
+@pytest.fixture(autouse=True)
+async def reset_cache():
+    """Reset cache state before and after each test."""
+    reset_caches()  # or cache.clear() for specific cache
+    yield
+    reset_caches()
+]]></code>
+          </implementation>
+          <benefit>Ensures test isolation - no cache pollution between tests</benefit>
+        </strategy>
+
+        <strategy name="force-refresh-for-logic-tests">
+          <when>Testing business logic that happens to be cached</when>
+          <implementation>
+            <code>result = await function(..., force_refresh=True)</code>
+          </implementation>
+          <benefit>Tests actual logic, not cache behavior</benefit>
+          <example>Testing digest comparison logic - bypass cache to verify comparison works</example>
+        </strategy>
+
+        <strategy name="separate-cache-tests">
+          <when>Testing cache behavior itself</when>
+          <implementation>
+            <code><![CDATA[
+async def test_cache_hit():
+    # First call - populates cache
+    result1 = await function()
+
+    # Second call - should hit cache
+    result2 = await function()
+    assert result2.get("cache_hit") is True
+
+async def test_cache_bypass():
+    result1 = await function()
+
+    # force_refresh should bypass cache
+    result2 = await function(force_refresh=True)
+    assert result2.get("cache_hit") is not True
+]]></code>
+          </implementation>
+          <benefit>Explicitly tests cache behavior as a feature</benefit>
+        </strategy>
+
+        <strategy name="unique-test-data">
+          <when>Can't use force_refresh (testing end-to-end with cache)</when>
+          <implementation>
+            <code><![CDATA[
+# Test 1: Use unique identifiers
+result1 = await function("image-test1:v1.0", "repo-test1")
+
+# Test 2: Different identifiers = different cache key
+result2 = await function("image-test2:v2.0", "repo-test2")
+]]></code>
+          </implementation>
+          <benefit>Prevents cache key collisions without force_refresh</benefit>
+        </strategy>
+      </cache-testing-strategies>
+
+      <anti-patterns>
+        <anti-pattern name="no-cache-reset">
+          <wrong>
+            <code><![CDATA[
+# NO cache reset fixture - tests pollute each other
+class TestWithCache:
+    async def test_a(self):
+        result = await cached_function("key1")  # Caches result
+
+    async def test_b(self):
+        result = await cached_function("key1")  # Hits stale cache from test_a!
+]]></code>
+          </wrong>
+          <symptom>Tests pass individually, fail when run together</symptom>
+        </anti-pattern>
+
+        <anti-pattern name="testing-cache-instead-of-logic">
+          <wrong>
+            <code><![CDATA[
+async def test_digest_comparison_logic(self):
+    # First call caches "should_skip=True"
+    result1 = await should_skip_transfer("image:tag", repo="repo")
+
+    # This hits cache, doesn't test digest comparison!
+    result2 = await should_skip_transfer("image:tag", repo="repo")
+    assert result2["should_skip"] is False  # FAILS - got cached True
+]]></code>
+          </wrong>
+          <correct>
+            <code><![CDATA[
+async def test_digest_comparison_logic(self):
+    # Use force_refresh to test actual logic
+    result = await should_skip_transfer(
+        "image:tag",
+        repo="repo",
+        force_refresh=True  # Test logic, not cache
+    )
+    assert result["should_skip"] is False  # Tests actual digest comparison
+]]></code>
+          </correct>
+        </anti-pattern>
+      </anti-patterns>
+
+      <debugging-cache-issues>
+        <symptom>Test passes in isolation, fails when run with other tests</symptom>
+        <diagnosis>
+          <step>Check if code uses caching (get_cache, cache_service, @cached decorator)</step>
+          <step>Check if test has cache reset fixture with autouse=True</step>
+          <step>Identify cache key composition - what parameters form the key?</step>
+          <step>Check if previous tests use same cache key parameters</step>
+          <step>Run tests individually to confirm isolation fixes it</step>
+        </diagnosis>
+        <solutions>
+          <solution>Add cache reset fixture with autouse=True</solution>
+          <solution>Use force_refresh=True to bypass cache in logic tests</solution>
+          <solution>Use unique test data to avoid cache key collisions</solution>
+        </solutions>
+      </debugging-cache-issues>
+
+      <related-patterns>
+        <pattern-ref>fixture-pattern - For cache reset fixture setup</pattern-ref>
+        <pattern-ref>integration-test-pattern - Cache is infrastructure boundary</pattern-ref>
+        <pattern-ref>test-refactoring-pattern - When cache tests become brittle</pattern-ref>
+      </related-patterns>
+
+      <real-world-lessons>
+        <lesson>
+          <title>Phase 3B Skip Decision Cache Failures</title>
+          <context>Added caching to should_skip_transfer() with 2min TTL</context>
+          <problem>Tests using same image names failed when run together</problem>
+          <root-cause>Cache key was source_image:tag + target_repo:tag, NOT digests</root-cause>
+          <impact>2 of 5 test failures, took hours to debug</impact>
+          <solution>Added force_refresh=True to digest comparison tests</solution>
+          <prevention>This pattern - document cache key composition and use force_refresh</prevention>
+        </lesson>
+      </real-world-lessons>
+
+  </pattern>
+</pattern-file>

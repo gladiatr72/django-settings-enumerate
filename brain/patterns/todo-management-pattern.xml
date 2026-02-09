@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pattern-file>
+  <meta>
+    <pattern-id>todo-management-pattern</pattern-id>
+    <source>Tool created 2025-10-12</source>
+    <version>1.0</version>
+  </meta>
+  <pattern>
+    <name>TODO.xml Management Pattern</name>
+    <category>project-management</category>
+    <status>active</status>
+    <purpose>Query and update structured TODO.xml task lists using command-line utility</purpose>
+
+  <triggers>
+    <trigger>User asks about pending tasks</trigger>
+    <trigger>User asks "what's next" or "next task"</trigger>
+    <trigger>User mentions TODO or task list</trigger>
+    <trigger>Need to mark task as completed</trigger>
+    <trigger>Need to update task status</trigger>
+    <trigger>Starting new session and need task context</trigger>
+  </triggers>
+
+  <tool-availability>
+    <script>doc/todo_query.py</script>
+    <language>Python</language>
+    <required-file>TODO.xml (project root)</required-file>
+    <format>Structured XML task list with status, priority, category</format>
+  </tool-availability>
+
+  <usage>
+    <query-mode>
+      <description>Query tasks from TODO.xml by status, priority, or category</description>
+
+      <example>
+        <command>uv run python doc/todo_query.py --status pending</command>
+        <purpose>Get all pending tasks</purpose>
+      </example>
+
+      <example>
+        <command>uv run python doc/todo_query.py --status pending --summary</command>
+        <purpose>Quick count of pending tasks</purpose>
+      </example>
+
+      <example>
+        <command>uv run python doc/todo_query.py --status pending --category complexity-refactoring</command>
+        <purpose>Get pending complexity refactoring tasks</purpose>
+      </example>
+
+      <example>
+        <command>uv run python doc/todo_query.py --status completed --priority high</command>
+        <purpose>Get recently completed high-priority tasks</purpose>
+      </example>
+    </query-mode>
+
+    <update-mode>
+      <description>Update task status in TODO.xml (mark completed/pending)</description>
+
+      <example>
+        <command>uv run python doc/todo_query.py --update --function "copy()" --set-status completed</command>
+        <purpose>Mark function task as completed</purpose>
+      </example>
+
+      <example>
+        <command>uv run python doc/todo_query.py --update --file "cli/core/copy.py" --line 237 --set-status completed --date 2025-10-12</command>
+        <purpose>Mark task as completed with specific date</purpose>
+      </example>
+
+      <example>
+        <command>uv run python doc/todo_query.py --update --function "_extract_clean_error_message()" --set-status pending</command>
+        <purpose>Revert task to pending status</purpose>
+      </example>
+    </update-mode>
+  </usage>
+
+  <workflow>
+    <name>Session Start Workflow</name>
+    <step order="1">
+      <action>Check for pending tasks</action>
+      <command>uv run python doc/todo_query.py --status pending --summary</command>
+      <rationale>Get quick overview of work to be done</rationale>
+    </step>
+    <step order="2">
+      <action>Get detailed pending tasks</action>
+      <command>uv run python doc/todo_query.py --status pending --category complexity-refactoring</command>
+      <rationale>See full task details with file locations and complexity info</rationale>
+    </step>
+    <step order="3">
+      <action>Select and work on task</action>
+      <note>Use file/line info to navigate to code</note>
+    </step>
+    <step order="4">
+      <action>Mark task completed</action>
+      <command>uv run python doc/todo_query.py --update --function "FUNCTION_NAME" --set-status completed</command>
+      <rationale>Update TODO.xml immediately after completion</rationale>
+    </step>
+  </workflow>
+
+  <benefits>
+    <benefit>Eliminates manual grep/search through TODO.xml</benefit>
+    <benefit>Provides structured, filtered task views</benefit>
+    <benefit>Enables programmatic task status updates</benefit>
+    <benefit>Preserves session continuity across multiple interactions</benefit>
+    <benefit>Machine-parseable format enables automation</benefit>
+  </benefits>
+
+  <task-structure>
+    <description>Tasks in TODO.xml are organized by priority and category</description>
+
+    <hierarchy>
+      <level name="priorities">Contains priority sections (high, medium, low)</level>
+      <level name="priority">Contains categories (complexity-refactoring, cache-integration, etc.)</level>
+      <level name="category">Contains specific tasks</level>
+      <level name="task">Individual work item with status attribute</level>
+    </hierarchy>
+
+    <task-attributes>
+      <attribute name="status">pending, completed</attribute>
+      <attribute name="date">Completion date (YYYY-MM-DD)</attribute>
+      <attribute name="priority">high, medium, low (inherited from parent)</attribute>
+      <attribute name="category">complexity-refactoring, cache-integration, etc.</attribute>
+    </task-attributes>
+
+    <task-content>
+      <element name="function">Function name with file/line attributes</element>
+      <element name="complexity">Cyclomatic complexity value</element>
+      <element name="title">Task title (for non-function tasks)</element>
+      <element name="description">Detailed task description</element>
+      <element name="implementation">List of implementation items</element>
+    </task-content>
+  </task-structure>
+
+  <best-practices>
+    <practice>
+      <title>Use at Session Start</title>
+      <description>Always check pending tasks when starting a new session to understand context</description>
+    </practice>
+
+    <practice>
+      <title>Update Immediately</title>
+      <description>Mark tasks completed immediately after finishing work, not at end of session</description>
+    </practice>
+
+    <practice>
+      <title>Filter by Category</title>
+      <description>Use --category to focus on specific types of work (complexity-refactoring, cache-integration, etc.)</description>
+    </practice>
+
+    <practice>
+      <title>Use Summary First</title>
+      <description>Run --summary before detailed query to get quick overview</description>
+    </practice>
+
+    <practice>
+      <title>Specify Dates</title>
+      <description>Use --date when marking tasks completed to maintain accurate timeline</description>
+    </practice>
+  </best-practices>
+
+  <anti-patterns>
+    <anti-pattern>
+      <smell>Manually editing TODO.xml</smell>
+      <why>Error-prone, can break XML structure</why>
+      <fix>Use --update mode of todo_query.py instead</fix>
+    </anti-pattern>
+
+    <anti-pattern>
+      <smell>Grepping TODO.xml for task info</smell>
+      <why>Inefficient, requires multiple commands for filtering</why>
+      <fix>Use todo_query.py with appropriate filters</fix>
+    </anti-pattern>
+
+    <anti-pattern>
+      <smell>Batch updating multiple tasks at end of session</smell>
+      <why>Loses temporal information, harder to track completion dates</why>
+      <fix>Update tasks immediately after completion</fix>
+    </anti-pattern>
+  </anti-patterns>
+
+  <integration>
+    <related-pattern>markdown-to-xml-conversion-pattern</related-pattern>
+    <related-pattern>complexity-reduction-workflow</related-pattern>
+    <related-file>TODO.xml</related-file>
+    <related-file>doc/TODO-complete.md</related-file>
+  </integration>
+
+  <magic-words>
+    <keyword>next task</keyword>
+    <keyword>what's next</keyword>
+    <keyword>pending tasks</keyword>
+    <keyword>TODO list</keyword>
+    <keyword>task list</keyword>
+    <keyword>analyze TODO</keyword>
+    <keyword>check tasks</keyword>
+    <keyword>mark completed</keyword>
+    <keyword>update TODO</keyword>
+  </magic-words>
+
+  <example-session>
+    <session-start>
+      <user-message>analyze TODO for next task</user-message>
+      <assistant-action>Run: uv run python doc/todo_query.py --status pending --summary</assistant-action>
+      <assistant-action>Run: uv run python doc/todo_query.py --status pending --category complexity-refactoring</assistant-action>
+      <assistant-response>Present filtered list of 4 pending complexity tasks with details</assistant-response>
+    </session-start>
+
+    <session-end>
+      <user-message>mark copy() completed</user-message>
+      <assistant-action>Run: uv run python doc/todo_query.py --update --function "copy()" --set-status completed</assistant-action>
+      <assistant-response>Confirm: ✅ Updated: copy() (Status: pending → completed, Date: 2025-10-12)</assistant-response>
+    </session-end>
+  </example-session>
+  </pattern>
+</pattern-file>

@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pattern-file>
+  <meta>
+    <id>method-contract-verification-pattern</id>
+    <version>1.0</version>
+    <category>anti-pattern-detection</category>
+    <created>2025-11-11</created>
+    <status>active</status>
+    <tags>
+      <tag>naming</tag>
+      <tag>contracts</tag>
+      <tag>anti-pattern</tag>
+      <tag>code-smell</tag>
+      <tag>method-design</tag>
+    </tags>
+  </meta>
+
+  <pattern>
+  <problem>
+    <title>Method Name Contract Violation</title>
+    <description>
+      Method names make promises about behavior that the implementation doesn't fulfill.
+      This creates a dangerous mismatch between developer expectations and actual behavior,
+      leading to subtle bugs that persist because "the method exists and has the right name."
+    </description>
+    <severity>HIGH - Silent failures that pass code review</severity>
+    <symptom>Methods with descriptive names that mislead about their actual implementation</symptom>
+  </problem>
+
+  <anti-pattern>
+    <name>Misleading Method Names</name>
+    <description>Method name promises behavior X but implementation does Y</description>
+
+    <example language="python">
+      <bad-implementation>
+        <![CDATA[
+# Method name promises "platform_specific_digest"
+async def get_target_platform_specific_digest(
+    self, docker_client, repository, tag
+) -> Optional[str]:
+    """Get platform-specific digest for target image."""
+    # BUT: Returns manifest digest, not platform-specific
+    return existing_image.image_digest  # ❌ WRONG TYPE
+        ]]>
+      </bad-implementation>
+
+      <good-implementation>
+        <![CDATA[
+# Method name matches implementation
+async def get_target_platform_specific_digest(
+    self, docker_client, repository, tag
+) -> Optional[str]:
+    """Get platform-specific digest for target image."""
+    from .digest_verification import get_platform_digests
+
+    result = await get_platform_digests(docker_client, image, tag)
+    return result.get_any_digest()  # ✅ CORRECT TYPE
+        ]]>
+      </good-implementation>
+    </example>
+
+    <real-world-incident>
+      <file>src/ecreshore/services/image_presence_checker.py:291</file>
+      <date>2025-10-12 - 2025-11-11 (30 days undetected)</date>
+      <impact>Multi-arch image comparisons incorrectly compared manifest digest with platform-specific digest</impact>
+      <root-cause>
+        Docstring changed to claim "ECR digest can be directly compared with source digests" -
+        encoding a false architectural assumption into documentation
+      </root-cause>
+    </real-world-incident>
+  </anti-pattern>
+
+  <detection-signals>
+    <signal priority="critical">
+      <indicator>Parameter marked "unused" in docstring</indicator>
+      <example>"docker_client: Docker client (unused, kept for API compatibility)"</example>
+      <meaning>Implementation is a stub or doesn't use required resources</meaning>
+      <action>Investigate why parameter exists if unused</action>
+    </signal>
+
+    <signal priority="high">
+      <indicator>Asymmetric paired methods</indicator>
+      <example>
+        get_source_platform_specific_digest() calls get_platform_digests()
+        get_target_platform_specific_digest() returns direct ECR digest
+      </example>
+      <meaning>Methods with similar names should have similar implementations</meaning>
+      <action>Review both implementations for consistency</action>
+    </signal>
+
+    <signal priority="high">
+      <indicator>Method name contains specific type but returns different type</indicator>
+      <example>Method name: "platform_specific" but returns manifest digest</example>
+      <meaning>Naming promises don't match implementation</meaning>
+      <action>Rename method or fix implementation</action>
+    </signal>
+
+    <signal priority="medium">
+      <indicator>Docstring contradicts domain architecture</indicator>
+      <example>"ECR digest can be directly compared with source digests"</example>
+      <meaning>False assumption encoded in documentation</meaning>
+      <action>Review against architectural truth (manifest != platform-specific)</action>
+    </signal>
+
+    <signal priority="medium">
+      <indicator>Comment says "this is authoritative" without qualification</indicator>
+      <example>"Return the digest from ECR - this is authoritative"</example>
+      <meaning>Unqualified claim may hide type mismatch</meaning>
+      <action>Specify WHAT is authoritative for WHAT purpose</action>
+    </signal>
+  </detection-signals>
+
+  <prevention>
+    <practice name="Contract Tests">
+      <description>Write tests that verify method behavior matches its name promise</description>
+      <example>
+        Test that get_X_platform_specific_digest() actually calls platform extraction,
+        not just that comparison logic works
+      </example>
+      <test-type>Integration test through full code path</test-type>
+    </practice>
+
+    <practice name="Symmetry Review">
+      <description>When creating paired methods (source/target, read/write), ensure implementations mirror each other</description>
+      <checklist>
+        <item>Do both methods use the same underlying functions?</item>
+        <item>Do both methods return the same type of data?</item>
+        <item>If one uses external tool, does the other?</item>
+      </checklist>
+    </practice>
+
+    <practice name="Name-Implementation Alignment Check">
+      <description>During code review, verify method names accurately describe implementation</description>
+      <questions>
+        <question>Does method name include type descriptor (e.g., "platform_specific")?</question>
+        <question>Does implementation actually return that specific type?</question>
+        <question>Are there any "unused" parameters that suggest stub implementation?</question>
+      </questions>
+    </practice>
+
+    <practice name="Docstring Claims Validation">
+      <description>Challenge any docstring that makes architectural claims</description>
+      <red-flags>
+        <flag>"X can be directly compared with Y" - Are they the same type?</flag>
+        <flag>"This is authoritative" - For what purpose? Any caveats?</flag>
+        <flag>"Simply returns..." - Is the simplification hiding complexity?</flag>
+      </red-flags>
+    </practice>
+  </prevention>
+
+  <related-patterns>
+    <pattern>pure-function-extraction-pattern</pattern>
+    <pattern>test-refactoring-pattern</pattern>
+    <pattern>integration-test-pattern</pattern>
+  </related-patterns>
+
+  <cross-references>
+    <reference type="support">brain/support/docker-digest-types.xml</reference>
+    <reference type="methodology">brain/support/root-cause-analysis-methodology.xml</reference>
+    <reference type="anti-patterns">brain/support/anti-patterns.xml</reference>
+  </cross-references>
+
+  <success-criteria>
+    <criterion>Method names accurately describe return types and behavior</criterion>
+    <criterion>No "unused" parameters in production code</criterion>
+    <criterion>Paired methods (source/target) use identical approaches</criterion>
+    <criterion>Integration tests verify full path, not just isolated functions</criterion>
+    <criterion>Docstring claims match architectural reality</criterion>
+  </success-criteria>
+  </pattern>
+</pattern-file>

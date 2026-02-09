@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pattern-file>
+  <meta>
+    <pattern-id>pytest-fixture-factory-pattern</pattern-id>
+    <source>brain/patterns/pytest-fixture-factory-pattern.xml</source>
+    <version>1.0</version>
+    <created>2025-10-13</created>
+    <last-updated>2025-10-13</last-updated>
+  </meta>
+  <pattern>
+  <name>PyTest Fixture Factory Pattern</name>
+  <category>testing</category>
+  <subcategory>test-fixtures</subcategory>
+  <confidence>high</confidence>
+  <keywords>pytest, fixtures, factory, test-data, parameterization</keywords>
+
+  <problem>
+    <title>Fixture Naming Confusion: Factory vs Direct Fixtures</title>
+    <description>
+      Tests fail with "fixture 'X' not found" when fixture factories are defined
+      but tests expect direct fixtures, or vice versa. This occurs when:
+
+      1. A factory fixture is defined (returns a function) but tests call it like
+         a direct fixture
+      2. Tests are inconsistent - some use factory pattern, others expect direct
+         fixture
+      3. Copy-paste errors where fixture names don't match the actual definition
+    </description>
+
+    <symptoms>
+      <symptom>pytest error: "fixture 'sample_image' not found"</symptom>
+      <symptom>Available fixtures list shows 'make_sample_image' but test expects 'sample_image'</symptom>
+      <symptom>Multiple tests fail with same fixture error</symptom>
+      <symptom>Fixtures work in some tests but not others</symptom>
+    </symptoms>
+
+    <example type="failing">
+      <file>tests/test_skip_decision_caching.py</file>
+      <description>6/8 tests failed with fixture not found</description>
+      <code><![CDATA[
+# Fixture definition (factory pattern)
+@pytest.fixture
+def make_sample_image(self):
+    """Factory to create sample ECR images with custom params."""
+    def _make(repository="target-repo", tag="v1.0"):
+        return ECRImage(
+            repository_name=repository,
+            image_tags=[tag],
+            image_digest="sha256:abc123def456",
+            size_bytes=1024,
+            pushed_at=datetime.now(),
+            registry_id="123456789012",
+            region="us-east-1",
+        )
+    return _make
+
+# Test expecting direct fixture (WRONG)
+async def test_something(self, checker, mock_ecr_service, sample_image):
+    """This will fail - 'sample_image' doesn't exist"""
+    mock_ecr_service.list_images = Mock(return_value=[sample_image])
+    # ...
+
+# Error: fixture 'sample_image' not found
+# Available: make_sample_image, checker, mock_ecr_service, ...
+      ]]></code>
+    </example>
+  </problem>
+
+  <solution>
+    <title>Consistent Fixture Factory Usage</title>
+    <description>
+      When using factory fixtures, ensure all tests:
+      1. Use the factory fixture name in function signature
+      2. Call the factory inside the test to create instances
+      3. Pass appropriate parameters for test-specific variations
+    </description>
+
+    <approaches>
+      <approach name="factory-only" recommended="true">
+        <description>Use only factory fixtures for maximum flexibility</description>
+        <pros>
+          <pro>Parameterizable - each test creates exactly what it needs</pro>
+          <pro>No test interference - each test gets unique instances</pro>
+          <pro>Clear intent - factory call shows what's being created</pro>
+          <pro>Easy to vary data between tests</pro>
+        </pros>
+        <cons>
+          <con>Slightly more verbose (requires factory call in each test)</con>
+        </cons>
+        <code><![CDATA[
+@pytest.fixture
+def make_sample_image():
+    """Factory to create sample ECR images with custom params."""
+    def _make(repository="target-repo", tag="v1.0"):
+        return ECRImage(
+            repository_name=repository,
+            image_tags=[tag],
+            image_digest="sha256:abc123def456",
+            size_bytes=1024,
+            pushed_at=datetime.now(),
+            registry_id="123456789012",
+            region="us-east-1",
+        )
+    return _make
+
+# All tests use factory consistently
+async def test_force_refresh(checker, make_sample_image):
+    sample_image = make_sample_image("target-repo-force", "v3.0")
+    # Use unique repo/tag to avoid cache pollution between tests
+    result = await checker.should_skip_transfer(
+        source_image="redis",
+        source_tag="7.0",
+        target_repository="target-repo-force",
+        target_tag="v3.0",
+    )
+
+async def test_cache_uniqueness(checker, make_sample_image):
+    sample_image = make_sample_image("target-repo-uniq", "v4.0")
+    # Different parameters for different test scenario
+    result = await checker.should_skip_transfer(...)
+        ]]></code>
+      </approach>
+
+      <approach name="hybrid" recommended="false">
+        <description>Provide both factory and default fixture</description>
+        <pros>
+          <pro>Convenience - simple tests can use default</pro>
+          <pro>Flexibility - complex tests can use factory</pro>
+        </pros>
+        <cons>
+          <con>Can cause test interference if default is shared</con>
+          <con>More fixtures to maintain</con>
+          <con>Inconsistent patterns across test suite</con>
+        </cons>
+        <code><![CDATA[
+@pytest.fixture
+def make_sample_image():
+    """Factory for parameterized images."""
+    def _make(repository="target-repo", tag="v1.0"):
+        return ECRImage(...)
+    return _make
+
+@pytest.fixture
+def sample_image(make_sample_image):
+    """Default sample image for simple tests."""
+    return make_sample_image()  # Use default params
+
+# Some tests use default
+async def test_simple(checker, sample_image):
+    result = await checker.should_skip_transfer(...)
+
+# Others use factory
+async def test_complex(checker, make_sample_image):
+    image1 = make_sample_image("repo1", "v1")
+    image2 = make_sample_image("repo2", "v2")
+        ]]></code>
+        <warning>
+          Not recommended due to potential test interference and inconsistency
+        </warning>
+      </approach>
+    </approaches>
+  </solution>
+
+  <best-practices>
+    <practice>
+      <title>Use Descriptive Factory Names</title>
+      <description>
+        Factory fixtures should have names that indicate they're factories,
+        typically using prefixes like `make_`, `create_`, `build_`.
+      </description>
+      <examples>
+        <good>make_sample_image, create_user, build_request</good>
+        <bad>sample_image, user, request (ambiguous)</bad>
+      </examples>
+    </practice>
+
+    <practice>
+      <title>Unique Test Data Per Test</title>
+      <description>
+        When testing caching or stateful systems, use unique identifiers
+        (repo names, tags, keys) per test to avoid cross-test interference.
+      </description>
+      <code><![CDATA[
+# Good: Each test uses unique identifiers
+async def test_cache_hit(checker, make_sample_image):
+    image = make_sample_image("repo-cache-hit", "v1")
+    await checker.should_skip_transfer(
+        source_image="nginx",
+        target_repository="repo-cache-hit",  # Unique to this test
+        target_tag="v1"
+    )
+
+async def test_cache_miss(checker, make_sample_image):
+    image = make_sample_image("repo-cache-miss", "v2")
+    await checker.should_skip_transfer(
+        source_image="alpine",
+        target_repository="repo-cache-miss",  # Different from other tests
+        target_tag="v2"
+    )
+      ]]></code>
+    </practice>
+
+    <practice>
+      <title>Document Factory Parameters</title>
+      <description>
+        Factory functions should have clear docstrings explaining available
+        parameters and defaults.
+      </description>
+      <code><![CDATA[
+@pytest.fixture
+def make_sample_image():
+    """Factory to create sample ECR images.
+
+    Args:
+        repository: Repository name (default: "target-repo")
+        tag: Image tag (default: "v1.0")
+        digest: Image digest (default: "sha256:abc123def456")
+
+    Returns:
+        ECRImage instance with specified parameters
+    """
+    def _make(repository="target-repo", tag="v1.0",
+              digest="sha256:abc123def456"):
+        return ECRImage(
+            repository_name=repository,
+            image_tags=[tag],
+            image_digest=digest,
+            # ...
+        )
+    return _make
+      ]]></code>
+    </practice>
+
+    <practice>
+      <title>Fixture Scope Considerations</title>
+      <description>
+        Factory fixtures typically should be function-scoped to ensure each
+        test gets fresh instances. Only use higher scopes if the factory
+        itself is expensive to create.
+      </description>
+      <code><![CDATA[
+# Default (function scope) - factory recreated per test
+@pytest.fixture
+def make_sample_image():
+    def _make(...):
+        return ECRImage(...)
+    return _make
+
+# Session scope - only if factory setup is expensive
+@pytest.fixture(scope="session")
+def make_database_connection():
+    """Factory for DB connections - expensive to initialize."""
+    connection_pool = create_connection_pool()
+    def _make(database_name):
+        return connection_pool.get_connection(database_name)
+    return _make
+      ]]></code>
+    </practice>
+  </best-practices>
+
+  <debugging-checklist>
+    <item>Run pytest --fixtures to see all available fixtures</item>
+    <item>Check test function signature matches actual fixture names</item>
+    <item>Verify factory fixtures are being called (with parentheses)</item>
+    <item>Look for inconsistency - some tests using factory, others expecting direct</item>
+    <item>Check for typos in fixture names (sample_image vs sample_images)</item>
+    <item>Verify fixture scope matches test needs</item>
+  </debugging-checklist>
+
+  <related-patterns>
+    <pattern-ref>async-mock-pattern</pattern-ref>
+    <pattern-ref>infrastructure-boundary-mock-pattern</pattern-ref>
+  </related-patterns>
+
+  <references>
+    <reference>
+      <title>pytest fixtures documentation</title>
+      <url>https://docs.pytest.org/en/stable/how-to/fixtures.html</url>
+    </reference>
+    <reference>
+      <title>Factory fixtures (factories as fixtures)</title>
+      <url>https://docs.pytest.org/en/stable/how-to/fixtures.html#factories-as-fixtures</url>
+    </reference>
+  </references>
+
+  <validation>
+    <test-file>tests/test_skip_decision_caching.py</test-file>
+    <outcome>All 8 tests passing after applying factory pattern consistently</outcome>
+    <before>4/8 tests failing with "fixture 'sample_image' not found"</before>
+    <after>8/8 tests passing - all using make_sample_image factory</after>
+    <date>2025-10-13</date>
+  </validation>
+  </pattern>
+</pattern-file>

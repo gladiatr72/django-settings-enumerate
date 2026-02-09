@@ -1,0 +1,319 @@
+<pattern-file>
+  <meta>
+    <pattern-id>ast-performance-analysis-pattern</pattern-id>
+    <source>Comprehensive AST-based performance audit system</source>
+    <version>1.0</version>
+    <created>2025-11-08</created>
+  </meta>
+  <pattern>
+    <name>AST-Based Performance Analysis</name>
+    <when>Conducting comprehensive codebase audit for complexity, async patterns, and runtime performance</when>
+    <philosophy>Automated static analysis combined with runtime profiling provides actionable insights for performance optimization</philosophy>
+
+    <overview>
+      This pattern describes a complete workflow for analyzing Python codebases using AST (Abstract Syntax Tree) analysis,
+      async pattern detection, and runtime profiling. The system generates detailed reports identifying:
+      - Functions with high cyclomatic complexity (>15)
+      - Async/await anti-patterns and blocking I/O
+      - Runtime performance hotspots
+      - Optimization opportunities
+
+      Tools are integrated into the brain/ system for consistent methodology.
+    </overview>
+
+    <tools>
+      <tool name="ast_performance_analyzer">
+        <location>brain/tools/ast_performance_analyzer.py</location>
+        <purpose>Analyze cyclomatic complexity, nesting depth, LOC, function parameters</purpose>
+        <usage><![CDATA[
+# Basic usage
+uv run python brain/tools/ast_performance_analyzer.py src/ecreshore
+
+# With custom threshold
+uv run python brain/tools/ast_performance_analyzer.py src/ --threshold 10
+
+# JSON output for machine processing
+uv run python brain/tools/ast_performance_analyzer.py src/ --format json
+
+# Both markdown and JSON
+uv run python brain/tools/ast_performance_analyzer.py src/ --format both
+
+# Output Locations:
+# - reports/complexity-audit.md (human-readable)
+# - reports/complexity-audit.json (machine-readable)
+        ]]></usage>
+        <metrics>
+          <metric name="cyclomatic-complexity" threshold="15">
+            Number of decision points in code (If, While, For, etc.). Higher values indicate more complexity.
+          </metric>
+          <metric name="nesting-depth" threshold="4">
+            Maximum depth of nested blocks. Deep nesting reduces readability.
+          </metric>
+          <metric name="lines-of-code" threshold="100">
+            Total lines in function. Large functions are candidates for refactoring.
+          </metric>
+          <metric name="parameters" threshold="5">
+            Number of function parameters. Too many suggests need for data classes.
+          </metric>
+        </metrics>
+      </tool>
+
+      <tool name="async_pattern_analyzer">
+        <location>brain/tools/async_pattern_analyzer.py</location>
+        <purpose>Detect async/await anti-patterns, blocking I/O, gather() misuse</purpose>
+        <usage><![CDATA[
+# Basic usage
+uv run python brain/tools/async_pattern_analyzer.py src/ecreshore
+
+# JSON output
+uv run python brain/tools/async_pattern_analyzer.py src/ --format json
+
+# Output Locations:
+# - reports/async-patterns-audit.md (human-readable)
+# - reports/async-patterns-audit.json (machine-readable)
+        ]]></usage>
+        <detections>
+          <detection type="blocking_io" severity="warning">
+            Identifies blocking calls (open(), time.sleep(), requests.get()) in async functions.
+            Suggests async alternatives (aiofiles, asyncio.sleep, aiohttp).
+          </detection>
+          <detection type="single_gather" severity="info">
+            Flags asyncio.gather() called with single item (should use direct await).
+          </detection>
+          <detection type="nested_gather" severity="warning">
+            Detects nested asyncio.gather() calls (should be flattened).
+          </detection>
+          <detection type="sequential_awaits" severity="info">
+            Finds 3+ sequential awaits that might benefit from parallelization via gather().
+          </detection>
+        </detections>
+      </tool>
+
+      <tool name="runtime_profiler">
+        <location>brain/tools/runtime_profiler.py</location>
+        <purpose>Decorator-based runtime profiling for execution time and memory</purpose>
+        <usage><![CDATA[
+# In code - decorator usage:
+from brain.tools.runtime_profiler import profile, ProfileReporter, get_registry
+
+@profile()
+def my_function():
+    ...
+
+@profile(memory=True)  # Include memory tracking
+async def async_function():
+    ...
+
+# Generate reports after execution:
+reporter = ProfileReporter(get_registry())
+reporter.print_summary()
+reporter.to_markdown(Path("reports/performance-audit.md"))
+reporter.to_json(Path("reports/runtime-profile.json"))
+
+# Clear profiling data:
+get_registry().clear()
+        ]]></usage>
+        <features>
+          <feature>Works automatically with both sync and async functions</feature>
+          <feature>Thread-safe data collection</feature>
+          <feature>Statistical aggregation (min, max, avg, p95, p99)</feature>
+          <feature>Optional memory tracking via tracemalloc</feature>
+          <feature>Minimal overhead (&lt;5% without memory, &lt;20% with memory)</feature>
+        </features>
+      </tool>
+
+      <tool name="pytest_perf_plugin">
+        <location>brain/tools/pytest_perf_plugin.py</location>
+        <purpose>Auto-instrument pytest runs to identify slow tests</purpose>
+        <usage><![CDATA[
+# In conftest.py:
+pytest_plugins = ["brain.tools.pytest_perf_plugin"]
+
+# Or via command line:
+pytest -p brain.tools.pytest_perf_plugin
+
+# With custom threshold:
+pytest -p brain.tools.pytest_perf_plugin --perf-threshold 0.5
+
+# Export results to JSON:
+pytest -p brain.tools.pytest_perf_plugin --perf-output reports/test-performance.json
+        ]]></usage>
+        <output>
+          Automatic summary after test run showing:
+          - Total tests and execution time
+          - Slow tests exceeding threshold (default: 1s)
+          - Top 20 slowest tests
+          - Top 10 fastest tests (for reference)
+        </output>
+      </tool>
+    </tools>
+
+    <workflow>
+      <phase name="1-static-analysis">
+        <step>Run AST performance analyzer on entire codebase</step>
+        <step>Run async pattern analyzer on service layer</step>
+        <step>Review generated complexity-audit.md and async-patterns-audit.md reports</step>
+        <expected-output>
+          - List of functions with complexity >15
+          - Async anti-patterns identified
+          - Baseline metrics established
+        </expected-output>
+      </phase>
+
+      <phase name="2-runtime-profiling">
+        <step>Add @profile() decorators to high-complexity functions (optional)</step>
+        <step>Run test suite with pytest performance plugin enabled</step>
+        <step>Review performance-audit.md for runtime hotspots</step>
+        <expected-output>
+          - Slow tests identified (>1s)
+          - Function execution times
+          - Memory usage patterns (if tracked)
+        </expected-output>
+      </phase>
+
+      <phase name="3-prioritization">
+        <step>Cross-reference complexity and runtime data</step>
+        <step>Identify high-priority targets (high complexity AND slow runtime)</step>
+        <step>Compare with existing optimization docs (OPTIMIZATION-ideas.md)</step>
+        <expected-output>
+          - Prioritized list of refactoring candidates
+          - New optimization opportunities discovered
+          - Validation of previous manual analysis
+        </expected-output>
+      </phase>
+
+      <phase name="4-action">
+        <step>For each high-priority target, apply complexity-reduction-workflow</step>
+        <step>Re-run analysis to verify improvements</step>
+        <step>Update documentation with results</step>
+        <expected-output>
+          - Reduced complexity metrics
+          - Improved runtime performance
+          - Updated audit reports
+        </expected-output>
+      </phase>
+    </workflow>
+
+    <metrics-interpretation>
+      <metric name="cyclomatic-complexity">
+        <threshold level="good">&lt; 8 (main functions), &lt; 15 (overall)</threshold>
+        <threshold level="warning">8-15</threshold>
+        <threshold level="critical">&gt; 15</threshold>
+        <interpretation>
+          Complexity measures decision points in code. Higher complexity correlates with more bugs and maintenance difficulty.
+        </interpretation>
+        <action>
+          Use complexity-reduction-workflow.xml to refactor functions >15. Common techniques:
+          - Extract pure functions
+          - Use early returns to reduce nesting
+          - Replace complex conditionals with lookup tables
+          - Apply validation-dataclass-pattern for complex validation
+        </action>
+      </metric>
+
+      <metric name="nesting-depth">
+        <threshold level="good">&lt; 3</threshold>
+        <threshold level="warning">3-4</threshold>
+        <threshold level="critical">&gt; 4</threshold>
+        <interpretation>
+          Deep nesting makes code harder to understand and test. Each nesting level adds cognitive load.
+        </interpretation>
+        <action>
+          - Extract nested logic into separate functions
+          - Use early returns/continues to reduce nesting
+          - Apply guard clauses at function start
+        </action>
+      </metric>
+
+      <metric name="runtime">
+        <threshold level="good">&lt; 100ms</threshold>
+        <threshold level="warning">100ms - 1s</threshold>
+        <threshold level="critical">&gt; 1s</threshold>
+        <interpretation>
+          Slow functions impact user experience and test speed. Test standard: &lt;1s per test.
+        </interpretation>
+        <action>
+          - Profile with memory=True to identify bottlenecks
+          - Consider caching (use cached decorator pattern)
+          - Evaluate algorithmic improvements
+          - For async: check for parallelization opportunities
+        </action>
+      </metric>
+
+      <metric name="blocking-io-in-async">
+        <threshold level="error">Any blocking call in async function</threshold>
+        <interpretation>
+          Blocking I/O in async functions defeats the purpose of async/await and blocks the event loop.
+        </interpretation>
+        <action>
+          - Replace open() with aiofiles.open()
+          - Replace time.sleep() with asyncio.sleep()
+          - Replace requests.* with aiohttp.ClientSession
+          - Replace subprocess.run() with asyncio.create_subprocess_exec()
+        </action>
+      </metric>
+    </metrics-interpretation>
+
+    <example-audit>
+      <scenario>Audit ECReshore codebase (11,500 LOC, async-heavy)</scenario>
+      <execution><![CDATA[
+# Step 1: Static Analysis
+uv run python brain/tools/ast_performance_analyzer.py src/ecreshore
+uv run python brain/tools/async_pattern_analyzer.py src/ecreshore
+
+# Results:
+# - 453 functions analyzed
+# - Average complexity: 3.24 (excellent)
+# - 5 functions >15 complexity identified
+# - 1 blocking I/O warning (open() in async function)
+# - 3 minor gather() optimizations
+
+# Step 2: Review Reports
+cat reports/complexity-audit.md
+cat reports/async-patterns-audit.md
+
+# Top complexity hotspots found:
+# 1. list_images (ecr_repository.py:line) - complexity 19
+# 2. list_repositories (ecr_repository.py:line) - complexity 18
+# 3. transfer_image (hybrid_transfer_service.py:line) - complexity 17
+
+# Step 3: Cross-reference with runtime data (if available)
+# Step 4: Apply complexity-reduction-workflow to top 5 functions
+      ]]></execution>
+    </example-audit>
+
+    <integration>
+      <related-pattern id="complexity-reduction-workflow" relationship="follows">
+        After identifying high-complexity functions via AST analysis, use complexity-reduction-workflow.xml
+        to systematically refactor them.
+      </related-pattern>
+
+      <related-pattern id="pure-function-extraction-pattern" relationship="complements">
+        Pure function extraction is a common refactoring technique for reducing complexity identified by AST analysis.
+      </related-pattern>
+
+      <related-pattern id="async-test-basic-pattern" relationship="related">
+        Async pattern analysis helps identify issues in async functions that should be tested using async-test patterns.
+      </related-pattern>
+
+      <related-pattern id="validation-dataclass-pattern" relationship="complements">
+        Functions with high parameter counts (>5) often benefit from validation dataclass pattern.
+      </related-pattern>
+    </integration>
+
+    <success-criteria>
+      <criteria>All tools run successfully on codebase</criteria>
+      <criteria>Reports generated with actionable file:line references</criteria>
+      <criteria>High-priority targets identified via cross-referencing</criteria>
+      <criteria>Analysis completes in &lt;30 seconds for typical codebase</criteria>
+      <criteria>Zero false positives for errors, minimal for warnings</criteria>
+    </success-criteria>
+
+    <maintenance>
+      <note>Run analysis before major refactoring to establish baseline</note>
+      <note>Run analysis after refactoring to verify improvements</note>
+      <note>Include in CI/CD pipeline to prevent complexity regression</note>
+      <note>Update thresholds based on project-specific standards</note>
+    </maintenance>
+  </pattern>
+</pattern-file>

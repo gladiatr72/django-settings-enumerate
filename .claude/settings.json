@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ctags -R --languages=python --python-kinds=-i --exclude=__pycache__ --exclude=.git --exclude=.venv --exclude=venv ."
+          }
+        ]
+      }
+    ]
+  }
+}

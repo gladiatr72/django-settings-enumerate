@@ -1,0 +1,406 @@
+<pattern-file>
+  <meta>
+    <pattern-id>service-integration-pattern</pattern-id>
+    <source>Derived from ECR service refactoring (2025-11-09)</source>
+    <version>1.0</version>
+    <created>2025-11-09</created>
+  </meta>
+  <pattern>
+    <name>AWS/External Service Integration Pattern</name>
+    <when>Implementing functions that integrate with AWS APIs or external services</when>
+    <philosophy>Extract repeated patterns while accepting inherent orchestration complexity</philosophy>
+
+    <problem>
+      <description>
+        Service layer functions that integrate with AWS or external APIs tend to have high
+        complexity due to:
+        - Pagination handling
+        - Parameter construction
+        - Error handling and retries
+        - Response parsing and transformation
+        - Caching integration
+        - Event loop coordination (async/sync bridge)
+
+        This complexity is often unavoidable but can be reduced through strategic extraction.
+      </description>
+    </problem>
+
+    <solution>
+      <principle>Extract repeated patterns into helpers while accepting coordination complexity</principle>
+
+      <extraction-targets>
+        <target priority="high">
+          <pattern>Async/sync bridge logic (event loop handling)</pattern>
+          <complexity-reduction>5-7 decision points per call site</complexity-reduction>
+          <helper-type>_get_cached_X(), _cache_X()</helper-type>
+          <see-also>async-sync-bridge-pattern</see-also>
+        </target>
+
+        <target priority="high">
+          <pattern>Cache key generation</pattern>
+          <complexity-reduction>2-3 decision points</complexity-reduction>
+          <helper-type>_make_X_cache_key() - Pure function</helper-type>
+          <benefit>Testable, reusable, deterministic</benefit>
+        </target>
+
+        <target priority="high">
+          <pattern>API parameter construction</pattern>
+          <complexity-reduction>2-4 decision points</complexity-reduction>
+          <helper-type>_build_X_kwargs() - Pure function</helper-type>
+          <benefit>Separates what from how, easy to test</benefit>
+        </target>
+
+        <target priority="medium">
+          <pattern>Response parsing and object construction</pattern>
+          <complexity-reduction>1-3 decision points</complexity-reduction>
+          <helper-type>_build_X_from_response() - Pure function</helper-type>
+          <benefit>Isolates API schema dependencies</benefit>
+        </target>
+
+        <target priority="medium">
+          <pattern>Error handling and mapping</pattern>
+          <complexity-reduction>3-5 decision points</complexity-reduction>
+          <helper-type>_handle_X_error() - Error translator</helper-type>
+          <benefit>Centralizes error mapping logic</benefit>
+        </target>
+
+        <target priority="low">
+          <pattern>Page processing logic (if simple)</pattern>
+          <complexity-reduction>3-4 decision points</complexity-reduction>
+          <helper-type>_process_page_X()</helper-type>
+          <caution>Only if page logic is non-trivial</caution>
+        </target>
+      </extraction-targets>
+    </solution>
+
+    <complete-example>
+      <file>Real-world: list_images() in ecr_repository.py</file>
+      <before>
+        <complexity>CC=19 (Grade D)</complexity>
+        <lines>173</lines>
+        <issues>
+          <issue>Duplicated event loop handling (12 decision points)</issue>
+          <issue>Inline cache key construction</issue>
+          <issue>Inline pagination parameter building</issue>
+        </issues>
+      </before>
+
+      <after>
+        <complexity>CC=13 (Grade C)</complexity>
+        <lines>141</lines>
+        <helpers>
+          <helper name="_get_cached_images" cc="6">Async/sync cache lookup</helper>
+          <helper name="_cache_images" cc="4">Async/sync cache storage</helper>
+          <helper name="_make_list_images_cache_key" cc="3">Cache key generation (pure)</helper>
+          <helper name="_build_pagination_kwargs" cc="3">API parameters (pure)</helper>
+        </helpers>
+        <reduction>31.6% (CC 19→13)</reduction>
+      </after>
+
+      <code><![CDATA[
+# EXTRACTED HELPERS (place before main function)
+
+def _make_list_images_cache_key(
+    region: str,
+    registry_id: str,
+    repository_name: str,
+    tag_filter: Optional[str],
+    max_results: int,
+    tagged_only: bool,
+) -> str:
+    """Generate cache key for list_images operation.
+
+    PURE FUNCTION: Deterministic key generation from parameters.
+    """
+    params_hash = hash_params(
+        tag_filter=tag_filter or "",
+        max_results=max_results,
+        tagged_only=tagged_only,
+    )
+    return make_cache_key(
+        "ecr", region, registry_id or "default", "images", repository_name, params_hash
+    )
+
+
+def _build_pagination_kwargs(
+    repository_name: str,
+    registry_id: Optional[str],
+    max_results: int,
+    tagged_only: bool,
+) -> dict:
+    """Build pagination kwargs for ECR list_images API.
+
+    PURE FUNCTION: Deterministic dict construction from parameters.
+    """
+    paginate_kwargs = {
+        "repositoryName": repository_name,
+        "PaginationConfig": {"MaxItems": max_results},
+    }
+
+    if registry_id:
+        paginate_kwargs["registryId"] = registry_id
+
+    if tagged_only:
+        paginate_kwargs["filter"] = {"tagStatus": "TAGGED"}
+
+    return paginate_kwargs
+
+
+# REFACTORED MAIN FUNCTION
+def list_images(
+    self,
+    repository_name: str,
+    tag_filter: Optional[str] = None,
+    max_results: int = 100,
+    tagged_only: bool = False,
+) -> List[ECRImage]:
+    """List images in ECR repository (refactored version)."""
+
+    # 1. Try cache lookup (using extracted helpers)
+    cache = get_cache("ecr_images")
+    cache_key = None
+    if cache:
+        region = resolve_aws_region(self.region_name)
+        cache_key = _make_list_images_cache_key(
+            region, self.registry_id or "default", repository_name,
+            tag_filter, max_results, tagged_only
+        )
+        cached = _get_cached_images(cache, cache_key, repository_name, tag_filter, tagged_only)
+        if cached is not None:
+            return cached
+
+    # 2. Fetch from AWS (orchestration logic remains)
+    try:
+        images = []
+        paginator = self.ecr_client.get_paginator("list_images")
+
+        # Build pagination parameters using helper
+        paginate_kwargs = _build_pagination_kwargs(
+            repository_name, self.registry_id, max_results, tagged_only
+        )
+
+        # Pagination loop (inherent complexity - can't extract)
+        for page in paginator.paginate(**paginate_kwargs):
+            if page["imageIds"]:
+                image_details = self._describe_images(repository_name, page["imageIds"])
+                for detail in image_details:
+                    # Apply filters, build objects (existing helpers)
+                    if tag_filter:
+                        matches, _, _ = _matches_tag_filter(...)
+                        if not matches:
+                            continue
+                    image = _build_ecr_image(detail, ...)
+                    images.append(image)
+
+        images.sort(key=lambda i: i.pushed_at, reverse=True)
+
+        # 3. Store in cache
+        if cache and cache_key:
+            _cache_images(cache, cache_key, images, repository_name, ttl=300)
+
+        return images
+
+    except Exception as e:
+        _handle_list_images_error(e, repository_name)
+]]></code>
+    </complete-example>
+
+    <implementation-guidelines>
+      <guideline>
+        <name>Start with High-Impact Extractions</name>
+        <priority>1. Async/sync bridge (if present) - highest complexity reduction</priority>
+        <priority>2. Pure functions (cache keys, parameter builders) - easy wins</priority>
+        <priority>3. Error handling - centralizes mapping logic</priority>
+        <priority>4. Response parsing - only if non-trivial</priority>
+      </guideline>
+
+      <guideline>
+        <name>Keep Pagination Loops in Main Function</name>
+        <rationale>
+          Pagination is inherent orchestration - extracting it often harms readability.
+          Accept that "for page in pages" logic will remain in main function.
+        </rationale>
+        <exception>Extract page processing if it's complex (10+ lines per page)</exception>
+      </guideline>
+
+      <guideline>
+        <name>Accept Grade C Complexity</name>
+        <target>CC=10-13 is realistic for AWS service integration</target>
+        <grade>Grade C (Manageable) is acceptable</grade>
+        <rationale>Some complexity is inherent to coordination tasks</rationale>
+      </guideline>
+
+      <guideline>
+        <name>Prefer Pure Functions for Helpers</name>
+        <examples>
+          <example>Cache key generation</example>
+          <example>Parameter construction</example>
+          <example>Object building from dicts</example>
+        </examples>
+        <benefit>Pure functions are trivial to test (no mocks)</benefit>
+      </guideline>
+
+      <guideline>
+        <name>Document Side Effects Clearly</name>
+        <description>Helpers with I/O or side effects should be clearly marked</description>
+        <examples>
+          <example>_get_cached_X() - "Calls async cache.get()"</example>
+          <example>_cache_X() - "Calls async cache.set()"</example>
+        </examples>
+      </guideline>
+    </implementation-guidelines>
+
+    <acceptable-complexity-levels>
+      <service-function>
+        <target-cc>10-13</target-cc>
+        <grade>C (Manageable)</grade>
+        <typical-reduction>30-40%</typical-reduction>
+        <inherent-sources>
+          <source>Pagination loops</source>
+          <source>API coordination</source>
+          <source>Error boundaries</source>
+          <source>Resource management</source>
+        </inherent-sources>
+      </service-function>
+
+      <helper-functions>
+        <target-cc>3-6</target-cc>
+        <grade>A-B</grade>
+        <types>
+          <type name="pure">Cache keys, parameter builders (CC 2-3)</type>
+          <type name="bridge">Async/sync helpers (CC 4-6)</type>
+          <type name="parser">Response parsing (CC 3-5)</type>
+        </types>
+      </helper-functions>
+    </acceptable-complexity-levels>
+
+    <testing-strategy>
+      <pure-helpers>
+        <approach>Direct unit tests, no mocks</approach>
+        <count>4-8 tests per helper</count>
+        <focus>Different parameter combinations, edge cases</focus>
+        <example>test_make_cache_key_with_filter(), test_make_cache_key_no_filter()</example>
+      </pure-helpers>
+
+      <async-bridge-helpers>
+        <approach>Test with/without running event loop</approach>
+        <count>6-10 tests per helper</count>
+        <focus>Event loop state, async operation success/failure</focus>
+        <see-also>async-sync-bridge-pattern</see-also>
+      </async-bridge-helpers>
+
+      <main-function>
+        <approach>Integration tests with mocked AWS clients</approach>
+        <count>2-5 integration tests</count>
+        <focus>End-to-end flow, error paths</focus>
+        <note>Keep integration tests focused on coordination, not helper logic</note>
+      </main-function>
+    </testing-strategy>
+
+    <refactoring-workflow>
+      <step>1. Calculate current complexity and categorize decision points</step>
+      <step>2. Identify duplicated patterns (async bridge, parameter construction)</step>
+      <step>3. Extract high-impact helpers first (async bridge if present)</step>
+      <step>4. Extract pure functions (cache keys, parameter builders)</step>
+      <step>5. Refactor main function to use helpers</step>
+      <step>6. Verify complexity reduction (target: 30-40% for service layer)</step>
+      <step>7. Write tests for helpers</step>
+      <step>8. Accept remaining orchestration complexity</step>
+    </refactoring-workflow>
+
+    <when-to-stop>
+      <criterion>Main function reaches CC=10-13</criterion>
+      <criterion>All repeated patterns extracted</criterion>
+      <criterion>Further extraction would harm readability</criterion>
+      <criterion>Diminishing returns (most benefit achieved)</criterion>
+      <criterion>Helper functions all below CC=6</criterion>
+    </when-to-stop>
+
+    <common-helper-patterns>
+      <pattern>
+        <name>Cache Key Generation</name>
+        <signature>_make_X_cache_key(region, registry_id, resource_id, **params) -> str</signature>
+        <complexity>CC=2-3 (pure function)</complexity>
+        <benefit>Centralizes cache key format, easy to test</benefit>
+      </pattern>
+
+      <pattern>
+        <name>API Parameter Construction</name>
+        <signature>_build_X_kwargs(resource_id, registry_id, **options) -> dict</signature>
+        <complexity>CC=2-4 (pure function)</complexity>
+        <benefit>Separates what to request from how to make the request</benefit>
+      </pattern>
+
+      <pattern>
+        <name>Async Cache Lookup</name>
+        <signature>_get_cached_X(cache, key, context_for_logging) -> Optional[T]</signature>
+        <complexity>CC=5-7 (async/sync bridge)</complexity>
+        <benefit>Eliminates 7 decision points from call site</benefit>
+      </pattern>
+
+      <pattern>
+        <name>Async Cache Storage</name>
+        <signature>_cache_X(cache, key, value, context_for_logging, ttl=300) -> None</signature>
+        <complexity>CC=4-5 (async/sync bridge)</complexity>
+        <benefit>Eliminates 5 decision points from call site</benefit>
+      </pattern>
+
+      <pattern>
+        <name>Object Construction from Response</name>
+        <signature>_build_X_from_response(response_dict, context) -> X</signature>
+        <complexity>CC=2-4 (pure function)</complexity>
+        <benefit>Isolates API schema dependencies</benefit>
+      </pattern>
+
+      <pattern>
+        <name>Error Handling</name>
+        <signature>_handle_X_error(error: Exception, context) -> NoReturn</signature>
+        <complexity>CC=3-5 (error mapping)</complexity>
+        <benefit>Centralizes error mapping and messaging</benefit>
+      </pattern>
+    </common-helper-patterns>
+
+    <real-world-metrics>
+      <metric>
+        <function>list_images (ecr_repository.py)</function>
+        <before>CC=19 (Grade D), 173 lines</before>
+        <after>CC=13 (Grade C), 141 lines</after>
+        <reduction>31.6% complexity, 18.5% LOC</reduction>
+        <helpers>4 functions (avg CC=4.0)</helpers>
+        <time>2.5 hours (analysis + extraction + refactoring)</time>
+      </metric>
+
+      <metric>
+        <pattern>Async/sync bridge extraction</pattern>
+        <impact>12 decision points → 2 (83% reduction in bridge logic)</impact>
+        <reusability>Pattern applicable to all sync functions calling async cache</reusability>
+      </metric>
+    </real-world-metrics>
+
+    <related-patterns>
+      <related>async-sync-bridge-pattern - Event loop handling for cache operations</related>
+      <related>pure-function-extraction-pattern - General extraction guidance</related>
+      <related>complexity-reduction-workflow - Overall refactoring process</related>
+    </related-patterns>
+
+    <anti-patterns-to-avoid>
+      <anti-pattern>
+        <name>Extracting pagination loops</name>
+        <symptom>Helper functions that just wrap "for page in pages"</symptom>
+        <fix>Keep pagination in main function - it's inherent coordination</fix>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Targeting CC=4-6 for service layer</name>
+        <symptom>Overly optimistic estimates, disappointment with results</symptom>
+        <fix>Accept CC=10-13 as realistic for AWS service integration</fix>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Helpers with too many responsibilities</name>
+        <symptom>Helper doing parameter construction AND API call AND parsing</symptom>
+        <fix>Split into focused helpers (build params, call API, parse response)</fix>
+      </anti-pattern>
+    </anti-patterns-to-avoid>
+  </pattern>
+</pattern-file>

@@ -1,0 +1,379 @@
+<pattern-file>
+  <meta>
+    <pattern-id>python-decorator-pattern</pattern-id>
+    <source>Derived from @cached decorator implementation (2025-10-12)</source>
+    <version>1.0</version>
+    <created>2025-10-12</created>
+  </meta>
+  <pattern>
+    <name>Python Decorator Pattern with Dependency Injection</name>
+    <when>Implementing decorators that need external dependencies (cache, database, config)</when>
+    <philosophy>Decorators should be declarative, resilient, and avoid circular imports</philosophy>
+
+    <complete-example>
+      <file>Real-world: @cached decorator in cache_service.py</file>
+      <code><![CDATA[
+# PATTERN: Decorator with dependency injection and graceful degradation
+
+from functools import wraps
+from typing import Any, Callable, Optional, TypeVar
+
+T = TypeVar("T")
+
+def cached(
+    cache_name: str,
+    ttl: Optional[int] = None,
+    key_fn: Optional[Callable[..., str]] = None,
+) -> Callable[[Callable[..., T]], Callable[..., T]]:
+    """Decorator for transparent caching.
+
+    Args:
+        cache_name: Category for cache lookup
+        ttl: Time-to-live override
+        key_fn: Custom function to generate cache key from args/kwargs
+
+    Example:
+        @cached(cache_name='ecr_repos', ttl=600,
+                key_fn=lambda self, region: f"{region}:repos")
+        async def list_repositories(self, region: str):
+            # expensive operation
+            return repos
+    """
+
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+        @wraps(func)  # CRITICAL: Preserve function metadata
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            # PATTERN 1: Lazy import to avoid circular dependencies
+            # Import INSIDE wrapper, not at module level
+            from .cache_manager import get_cache
+
+            # PATTERN 2: Generate cache key
+            if key_fn:
+                # Custom key function (user provides signature compatibility)
+                key_suffix = key_fn(*args, **kwargs)
+            else:
+                # Default: hash all parameters
+                from .cache_service import hash_params
+                params_hash = hash_params(**kwargs)
+                key_suffix = f"{func.__name__}:{params_hash}"
+
+            cache_key = f"v1:{cache_name}:{key_suffix}"
+
+            # PATTERN 3: Try to get dependency (may return None if disabled)
+            cache = get_cache(cache_name)
+
+            # PATTERN 4: Graceful degradation on cache read
+            if cache:
+                try:
+                    cached_value = await cache.get(cache_key)
+                    if cached_value is not None:
+                        return cached_value
+                except Exception as e:
+                    # Log but don't fail - cache errors should never break functionality
+                    logger.debug(f"Cache get error for {cache_key}: {e}")
+
+            # PATTERN 5: Execute original function (cache miss or disabled)
+            result = await func(*args, **kwargs)
+
+            # PATTERN 6: Graceful degradation on cache write
+            if cache:
+                try:
+                    await cache.set(cache_key, result, ttl=ttl)
+                except Exception as e:
+                    # Log but don't fail
+                    logger.debug(f"Cache set error for {cache_key}: {e}")
+
+            return result
+
+        return wrapper
+
+    return decorator
+
+# USAGE EXAMPLE:
+class ECRService:
+    @cached(cache_name='ecr_repositories', ttl=300)
+    async def list_repositories(self, name_filter: str = None):
+        # This expensive ECR API call is now automatically cached
+        return await self.ecr_client.list_repos(filter=name_filter)
+
+    @cached(
+        cache_name='ecr_images',
+        ttl=600,
+        key_fn=lambda self, repo, tag: f"{repo}:{tag}"  # Custom cache key
+    )
+    async def get_image(self, repo: str, tag: str):
+        return await self.ecr_client.describe_image(repo, tag)
+]]></code>
+    </complete-example>
+
+    <critical-rules>
+      <rule>ALWAYS use @wraps(func) to preserve function metadata (name, docstring, signature)</rule>
+      <rule>Import dependencies INSIDE wrapper function to avoid circular imports</rule>
+      <rule>Wrap dependency access in try/except - graceful degradation is critical</rule>
+      <rule>Support both *args and **kwargs for maximum flexibility</rule>
+      <rule>Make decorator parameters optional with sensible defaults</rule>
+      <rule>Never let decorator failures break the decorated function</rule>
+    </critical-rules>
+
+    <anti-patterns>
+      <anti-pattern>
+        <name>Module-level dependency import</name>
+        <why>Causes circular import errors</why>
+        <bad><![CDATA[
+from .cache_manager import get_cache  # At top of file
+
+def cached(...):
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            cache = get_cache(...)  # May fail if circular import
+]]></bad>
+        <good><![CDATA[
+def cached(...):
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            from .cache_manager import get_cache  # Lazy import inside wrapper
+            cache = get_cache(...)
+]]></good>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Failing when dependency unavailable</name>
+        <why>Breaks functionality when cache/db is disabled</why>
+        <bad><![CDATA[
+cache = get_cache(cache_name)
+cached_value = await cache.get(key)  # Crashes if cache is None
+]]></bad>
+        <good><![CDATA[
+cache = get_cache(cache_name)
+if cache:  # Check before using
+    try:
+        cached_value = await cache.get(key)
+    except Exception:
+        pass  # Graceful degradation
+]]></good>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Missing @wraps(func)</name>
+        <why>Loses function metadata (breaks introspection, docs, debugging)</why>
+        <bad><![CDATA[
+def decorator(func):
+    async def wrapper(*args, **kwargs):
+        return await func(*args, **kwargs)
+    return wrapper  # wrapper.__name__ == 'wrapper' (wrong!)
+]]></bad>
+        <good><![CDATA[
+def decorator(func):
+    @wraps(func)  # Copies func.__name__, __doc__, etc.
+    async def wrapper(*args, **kwargs):
+        return await func(*args, **kwargs)
+    return wrapper  # wrapper.__name__ == func.__name__ (correct!)
+]]></good>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Hardcoded parameter extraction</name>
+        <why>Breaks when function signature changes</why>
+        <bad><![CDATA[
+@cached(cache_name='test')
+async def fetch(repo, tag):  # If signature changes, decorator breaks
+    ...
+
+def wrapper(*args, **kwargs):
+    key = f"{args[0]}:{args[1]}"  # Fragile!
+]]></bad>
+        <good><![CDATA[
+@cached(
+    cache_name='test',
+    key_fn=lambda repo, tag: f"{repo}:{tag}"  # User controls extraction
+)
+async def fetch(repo, tag):
+    ...
+]]></good>
+      </anti-pattern>
+    </anti-patterns>
+
+    <testing-pattern>
+      <name>Testing Decorators with Mocked Dependencies</name>
+      <code><![CDATA[
+import pytest
+from unittest.mock import patch, AsyncMock
+
+@pytest.mark.asyncio
+async def test_decorator_with_cache():
+    """Test decorator behavior with cache enabled."""
+    call_count = 0
+
+    @cached(cache_name="test_category", ttl=300)
+    async def expensive_operation(value: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return f"result_{value}"
+
+    # Create real cache instance for testing
+    from src.ecreshore.services.cache_backends import MemoryBackend
+    from src.ecreshore.services.cache_service import CacheService
+
+    backend = MemoryBackend()
+    cache = CacheService(backend=backend, enable_stats=True)
+
+    # Mock get_cache to return our test cache
+    with patch("src.ecreshore.services.cache_manager.get_cache", return_value=cache):
+        # First call - cache miss
+        result1 = await expensive_operation("test")
+        assert result1 == "result_test"
+        assert call_count == 1
+
+        # Second call - cache hit
+        result2 = await expensive_operation("test")
+        assert result2 == "result_test"
+        assert call_count == 1  # Not called again!
+
+        # Verify cache stats
+        stats = await cache.get_stats()
+        assert stats.hits == 1
+        assert stats.misses == 1
+
+@pytest.mark.asyncio
+async def test_decorator_graceful_degradation():
+    """Test decorator works when cache is disabled."""
+    call_count = 0
+
+    @cached(cache_name="test_category", ttl=300)
+    async def operation(value: str) -> str:
+        nonlocal call_count
+        call_count += 1
+        return f"result_{value}"
+
+    # Mock get_cache to return None (cache disabled)
+    with patch("src.ecreshore.services.cache_manager.get_cache", return_value=None):
+        result1 = await operation("test")
+        assert result1 == "result_test"
+        assert call_count == 1
+
+        result2 = await operation("test")
+        assert result2 == "result_test"
+        assert call_count == 2  # Called again (no caching)
+]]></code>
+      <key-points>
+        <point>Patch the dependency at the import location (cache_manager.get_cache)</point>
+        <point>Test both enabled and disabled states</point>
+        <point>Test graceful degradation on errors</point>
+        <point>Use real backend instances when possible (not mocks)</point>
+      </key-points>
+    </testing-pattern>
+
+    <signature-variations>
+      <variation>
+        <name>Sync decorator</name>
+        <code><![CDATA[
+def cached_sync(cache_name: str, ttl: Optional[int] = None):
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+        @wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            from .cache_manager import get_cache_sync
+            cache = get_cache_sync(cache_name)
+            # ... same pattern for sync functions
+            return func(*args, **kwargs)
+        return wrapper
+    return decorator
+]]></code>
+      </variation>
+
+      <variation>
+        <name>Class method decorator</name>
+        <code><![CDATA[
+# When decorating class methods, key_fn receives 'self' as first arg
+class MyService:
+    @cached(
+        cache_name='service_data',
+        key_fn=lambda self, resource_id: f"{self.region}:{resource_id}"
+    )
+    async def fetch_resource(self, resource_id: str):
+        # 'self' is available in key_fn
+        return await self.client.get(resource_id)
+]]></code>
+      </variation>
+
+      <variation>
+        <name>Conditional caching</name>
+        <code><![CDATA[
+def cached_if(
+    condition: Callable[..., bool],
+    cache_name: str,
+    ttl: Optional[int] = None
+):
+    """Only cache if condition is met."""
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+        @wraps(func)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            # Check condition before caching
+            if not condition(*args, **kwargs):
+                return await func(*args, **kwargs)
+
+            # Standard caching logic...
+            from .cache_manager import get_cache
+            cache = get_cache(cache_name)
+            # ... rest of caching
+        return wrapper
+    return decorator
+
+# Usage:
+@cached_if(
+    condition=lambda self, use_cache=True: use_cache,
+    cache_name='conditional_data',
+    ttl=300
+)
+async def fetch_data(self, use_cache: bool = True):
+    return await expensive_fetch()
+]]></code>
+      </variation>
+    </signature-variations>
+
+    <common-pitfalls>
+      <pitfall>
+        <issue>TypeVar not preserved through decorator</issue>
+        <solution>Use cast(Callable[..., T], wrapper) when returning wrapper</solution>
+      </pitfall>
+      <pitfall>
+        <issue>Decorator doesn't work with functools.lru_cache</issue>
+        <solution>Apply @cached outermost, @lru_cache innermost</solution>
+      </pitfall>
+      <pitfall>
+        <issue>Cache stampede (multiple concurrent calls cache same key)</issue>
+        <solution>Current pattern accepts stampede. Add async lock if needed.</solution>
+        <note>Stampede protection requires more complexity - only add if needed</note>
+      </pitfall>
+    </common-pitfalls>
+
+    <real-world-impact>
+      <case>
+        <task>@cached decorator for ECReshore caching system</task>
+        <before>20-30 lines of manual cache get/set per function</before>
+        <after>1 line decorator + cleaner function body</after>
+        <code-reduction>80% reduction in caching boilerplate</code-reduction>
+        <tests-added>11 comprehensive tests (53 total passing)</tests-added>
+        <time-saved>10-15 minutes per cached function</time-saved>
+      </case>
+    </real-world-impact>
+
+    <related-patterns>
+      <pattern>async-test-basic - For testing async decorated functions</pattern>
+      <pattern>async-mock-pattern - For mocking async dependencies</pattern>
+      <pattern>validate-before-implement-pattern - Study existing decorators first</pattern>
+    </related-patterns>
+
+    <checklist>
+      <step>1. Define decorator parameters (cache_name, ttl, key_fn, etc.)</step>
+      <step>2. Create nested decorator → wrapper structure</step>
+      <step>3. Add @wraps(func) to wrapper</step>
+      <step>4. Import dependencies INSIDE wrapper (lazy import)</step>
+      <step>5. Add try/except around dependency access</step>
+      <step>6. Support both *args and **kwargs</step>
+      <step>7. Test with dependency enabled</step>
+      <step>8. Test with dependency disabled (None)</step>
+      <step>9. Test with dependency raising errors</step>
+      <step>10. Document usage examples in docstring</step>
+    </checklist>
+  </pattern>
+</pattern-file>

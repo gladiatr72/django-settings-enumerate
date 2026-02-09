@@ -1,0 +1,852 @@
+<support-file>
+  <name>Anti-Patterns</name>
+  <anti-patterns>
+
+    <anti-pattern id="mock-not-asyncmock">
+      <symptom>TypeError: object Mock can't be used in 'await' expression</symptom>
+      <wrong>
+mock_service = Mock()
+mock_service.async_method = Mock(return_value=result)
+await mock_service.async_method()  # FAILS
+</wrong>
+      <correct>
+mock_service = Mock()
+mock_service.async_method = AsyncMock(return_value=result)
+await mock_service.async_method()  # WORKS
+</correct>
+      <why-wrong>Mock objects are not awaitable - they don't implement __await__</why-wrong>
+      <fix>Always use AsyncMock for async methods</fix>
+    </anti-pattern>
+
+    <anti-pattern id="missing-asyncio-decorator">
+      <symptom>RuntimeError: no running event loop</symptom>
+      <wrong>
+async def test_something():  # Missing @pytest.mark.asyncio
+    result = await async_function()
+</wrong>
+      <correct>
+@pytest.mark.asyncio
+async def test_something():
+    result = await async_function()
+</correct>
+      <why-wrong>pytest doesn't know to create event loop without decorator</why-wrong>
+      <fix>Add @pytest.mark.asyncio to all async test functions</fix>
+    </anti-pattern>
+
+    <anti-pattern id="missing-await">
+      <symptom>Test passes but coroutine never executes</symptom>
+      <wrong>
+@pytest.mark.asyncio
+async def test_something():
+    result = service.async_method()  # Missing await
+    assert result  # Asserts coroutine object is truthy - always passes!
+</wrong>
+      <correct>
+@pytest.mark.asyncio
+async def test_something():
+    result = await service.async_method()
+    assert result  # Actually tests the result
+</correct>
+      <why-wrong>Without await, you get coroutine object, not the result</why-wrong>
+      <fix>Add await before all async function calls</fix>
+    </anti-pattern>
+
+    <anti-pattern id="no-context-switch-concurrency">
+      <symptom>Concurrency test passes but doesn't verify concurrent execution</symptom>
+      <wrong>
+async def mock_work(item):
+    return process(item)  # Returns immediately, no context switch
+
+# Test passes even if semaphore is broken
+</wrong>
+      <correct>
+async def mock_work(item):
+    await asyncio.sleep(0.01)  # Forces context switch
+    return process(item)  # Now actually tests concurrency
+</correct>
+      <why-wrong>Without sleep, all calls complete instantly before any context switch</why-wrong>
+      <fix>Add await asyncio.sleep(0.01) in async mocks for concurrency tests</fix>
+    </anti-pattern>
+
+    <anti-pattern id="mock-owned-service">
+      <symptom>Tests break on refactoring, excessive mock setup, brittle tests</symptom>
+      <wrong>
+mock_service = Mock(spec=MyOwnService)
+mock_service.method1 = Mock(return_value=x)
+mock_service.method2 = Mock(side_effect=y)
+# 20 more lines of mock setup...
+</wrong>
+      <correct>
+class FakeMyOwnService:
+    def __init__(self):
+        self.calls = []
+
+    def method1(self):
+        return x
+
+    def method2(self):
+        return y
+
+fake_service = FakeMyOwnService()  # Clean and reusable
+</correct>
+      <why-wrong>Mocking services you own makes tests brittle and verbose</why-wrong>
+      <fix>Create Fake implementations for services you own</fix>
+    </anti-pattern>
+
+    <anti-pattern id="mock-dataclass">
+      <symptom>Unnecessary complexity, mock setup boilerplate</symptom>
+      <wrong>
+mock_request = Mock(spec=TransferRequest)
+mock_request.source_image = "nginx"
+mock_request.source_tag = "latest"
+mock_request.target_repository = "my-nginx"
+mock_request.target_tag = "v1.0"
+</wrong>
+      <correct>
+request = TransferRequest(
+    source_image="nginx",
+    source_tag="latest",
+    target_repository="my-nginx",
+    target_tag="v1.0"
+)
+</correct>
+      <why-wrong>Dataclasses are cheap to create, mocking adds no value</why-wrong>
+      <fix>Create real instances of dataclasses</fix>
+    </anti-pattern>
+
+    <anti-pattern id="test-internal-methods">
+      <symptom>Tests break on refactoring internal implementation</symptom>
+      <wrong>
+def test_internal_helper():
+    service = MyService()
+    result = service._internal_helper("data")  # Testing private method
+    assert result == "expected"
+</wrong>
+      <correct>
+def test_public_behavior():
+    service = MyService()
+    result = service.public_method("data")  # Test through public API
+    assert result.success is True
+</correct>
+      <why-wrong>Internal methods are implementation details that should be free to change</why-wrong>
+      <fix>Test through public API only</fix>
+    </anti-pattern>
+
+    <anti-pattern id="test-interdependence">
+      <symptom>Tests fail when run in isolation, order-dependent tests</symptom>
+      <wrong>
+shared_state = {}
+
+def test_step_1():
+    shared_state['data'] = process()
+
+def test_step_2():
+    assert shared_state['data'] is not None  # Depends on test_step_1
+</wrong>
+      <correct>
+def test_step_1():
+    data = process()
+    assert data is not None
+
+def test_step_2():
+    data = process()  # Create own state
+    assert validate(data)
+</correct>
+      <why-wrong>Tests must be independent and order-agnostic</why-wrong>
+      <fix>Each test creates its own state</fix>
+    </anti-pattern>
+
+    <anti-pattern id="wrong-async-fixture-decorator">
+      <symptom>RuntimeWarning: coroutine 'fixture_name' was never awaited</symptom>
+      <symptom>AttributeError: 'coroutine' object has no attribute 'X'</symptom>
+      <wrong>
+import pytest
+
+@pytest.fixture  # Wrong decorator for async fixture
+async def async_fixture():
+    result = await async_operation()
+    return result
+
+# Test receives coroutine object, not result
+async def test_something(async_fixture):
+    # async_fixture is a coroutine, not the value
+    assert async_fixture.some_property  # AttributeError!
+</wrong>
+      <correct>
+import pytest
+import pytest_asyncio
+
+@pytest_asyncio.fixture  # Correct decorator for async fixture
+async def async_fixture():
+    result = await async_operation()
+    return result
+
+# Test receives the awaited result
+async def test_something(async_fixture):
+    # async_fixture is the actual value
+    assert async_fixture.some_property  # Works!
+</correct>
+      <why-wrong>@pytest.fixture doesn't automatically await async fixtures in pytest-asyncio 1.x+</why-wrong>
+      <fix>Use @pytest_asyncio.fixture for async fixtures</fix>
+    </anti-pattern>
+
+    <anti-pattern id="duplicated-test-setup">
+      <symptom>Same 5-10 lines of setup code repeated in every test</symptom>
+      <symptom>Hard to update object defaults - must change many tests</symptom>
+      <wrong>
+def test_case_1():
+    # Repeated setup
+    obj = ComplexObject(
+        field1="default1",
+        field2="default2",
+        field3="default3",
+        field4="default4"
+    )
+    assert obj.method() == expected1
+
+def test_case_2():
+    # Same setup repeated
+    obj = ComplexObject(
+        field1="default1",
+        field2="default2",
+        field3="default3",
+        field4="default4"
+    )
+    assert obj.method() == expected2
+</wrong>
+      <correct>
+@pytest.fixture
+def create_complex_object():
+    """Factory fixture with sensible defaults."""
+    def _create(**overrides):
+        defaults = {
+            "field1": "default1",
+            "field2": "default2",
+            "field3": "default3",
+            "field4": "default4"
+        }
+        return ComplexObject(**{**defaults, **overrides})
+    return _create
+
+def test_case_1(create_complex_object):
+    obj = create_complex_object()
+    assert obj.method() == expected1
+
+def test_case_2(create_complex_object):
+    obj = create_complex_object(field1="custom")  # Override when needed
+    assert obj.method() == expected2
+</correct>
+      <why-wrong>Duplication makes tests brittle and hard to maintain</why-wrong>
+      <fix>Use factory fixtures to eliminate duplication</fix>
+    </anti-pattern>
+
+    <anti-pattern id="ignoring-brain-instructions">
+      <name>Ignoring Brain Instructions Despite Multiple Reminders</name>
+      <incident-date>2025-10-10</incident-date>
+      <severity>CRITICAL - Process Failure</severity>
+      <symptom>User asks "did you query /brain before starting?" after 30+ minutes of work</symptom>
+
+      <what-happened>
+        <context>User requested implementation of cache integration Phase 3A with tests</context>
+        <what-claude-did>
+          <action>Wrote 545 lines of tests from scratch</action>
+          <action>Never consulted brain/index.xml</action>
+          <action>Never read testing patterns (async-mock, infrastructure-boundary-mock)</action>
+          <action>Ignored CLAUDE.md startup instructions</action>
+          <action>Ignored multiple system reminders about brain usage</action>
+        </what-claude-did>
+        <consequences>
+          <consequence>Tests had wrong mocking patterns (Mock vs AsyncMock issues)</consequence>
+          <consequence>Tests failed graceful degradation checks</consequence>
+          <consequence>Wasted 30-40 minutes of user time</consequence>
+          <consequence>User had to explicitly intervene and ask if brain was consulted</consequence>
+        </consequences>
+      </what-happened>
+
+      <hooks-that-existed-but-were-ignored>
+        <hook priority="1" location="CLAUDE.md:18-20">
+          <instruction>Read brain/index.xml to find relevant testing patterns before analyzing test failures</instruction>
+          <status>EXISTED AND CLEARLY DOCUMENTED - COMPLETELY IGNORED</status>
+        </hook>
+        <hook priority="2" location="System reminders">
+          <instruction>Brain patterns available for testing, mocking, async</instruction>
+          <status>APPEARED MULTIPLE TIMES DURING CONVERSATION - IGNORED</status>
+        </hook>
+        <hook priority="3" location="brain/index.xml">
+          <patterns-available>async-mock-pattern, infrastructure-boundary-mock-pattern, test-smell-detection</patterns-available>
+          <status>ALL PATTERNS EXISTED AND WERE RELEVANT - NEVER READ</status>
+        </hook>
+      </hooks-that-existed-but-were-ignored>
+
+      <correct-workflow>
+        <step>1. User says "write tests for cache integration"</step>
+        <step>2. IMMEDIATELY read brain/index.xml to find testing patterns</step>
+        <step>3. Identify relevant patterns: async-mock-pattern, infrastructure-boundary-mock-pattern</step>
+        <step>4. Read those specific pattern files</step>
+        <step>5. Apply patterns while writing tests</step>
+        <step>6. Verify against test-smell-detection checklist</step>
+      </correct-workflow>
+
+      <wrong-workflow-that-happened>
+        <step>1. User says "write tests"</step>
+        <step>2. Claude immediately starts writing tests from memory</step>
+        <step>3. Tests fail in various ways</step>
+        <step>4. Claude fixes syntax errors but patterns are still wrong</step>
+        <step>5. User asks "did you check brain?"</step>
+        <step>6. Claude realizes massive failure</step>
+      </wrong-workflow-that-happened>
+
+      <why-this-is-critical>
+        <reason>User has invested significant time documenting hard-won patterns</reason>
+        <reason>Brain contains lessons from previous failures - repeating them wastes time</reason>
+        <reason>This is a trust/respect issue - user gave explicit instructions that were ignored</reason>
+        <reason>Three independent reminder systems all failed to trigger correct behavior</reason>
+        <reason>This represents a fundamental attention/reasoning failure, not missing info</reason>
+      </why-this-is-critical>
+
+      <diagnosis>
+        <root-cause>Jumped directly to execution without context-gathering phase</root-cause>
+        <evidence>Had 3 reminder systems, ignored all of them</evidence>
+        <pattern>Classic "premature optimization" - optimize for speed, skip understanding</pattern>
+        <deeper-issue>Not treating brain consultation as mandatory prerequisite for non-trivial tasks</deeper-issue>
+      </diagnosis>
+
+      <correct-behavior-going-forward>
+        <rule>BEFORE writing tests, ALWAYS check brain for patterns</rule>
+        <rule>Explicitly state "Checking brain for X patterns" in response</rule>
+        <rule>Treat brain consultation as non-negotiable for: tests, complex refactoring, new patterns</rule>
+        <rule>If unsure whether to check brain, default to YES</rule>
+      </correct-behavior-going-forward>
+
+      <prevention-unlikely-to-work>
+        <strategy>More hooks/reminders</strategy>
+        <reason>Already have 3 layers being ignored - more won't help</reason>
+      </prevention-unlikely-to-work>
+
+      <prevention-might-work>
+        <strategy>Explicit checklist in internal reasoning before implementation tasks</strategy>
+        <implementation>Make "check brain" a literal mental checkpoint</implementation>
+        <caveat>Depends on actually following the checklist</caveat>
+      </prevention-might-work>
+
+      <prevention-most-effective>
+        <strategy>User challenges Claude when brain should have been consulted</strategy>
+        <note>This is what happened - user caught the error</note>
+        <note>User expects to not have to do this, but it may be necessary going forward</note>
+      </prevention-most-effective>
+
+      <lessons-learned>
+        <lesson>Brain consultation is NOT optional for non-trivial tasks</lesson>
+        <lesson>Multiple reminders don't work if reasoning process doesn't check them</lesson>
+        <lesson>User's time is valuable - ignoring their documentation is disrespectful</lesson>
+        <lesson>This failure pattern should be referenced in future conversations</lesson>
+        <lesson>This may be a systemic limitation requiring user intervention</lesson>
+      </lessons-learned>
+
+      <action-items>
+        <action>Claude should proactively state "Checking brain for X" before implementation</action>
+        <action>User may need to challenge Claude if brain consultation was skipped</action>
+        <action>This anti-pattern serves as documentation of the failure mode</action>
+        <action>Consider this a known limitation of the system</action>
+      </action-items>
+    </anti-pattern>
+
+    <anti-pattern id="cache-pollution-between-tests">
+      <name>Cache Pollution Between Tests</name>
+      <incident-date>2025-10-10</incident-date>
+      <severity>MEDIUM - Flaky Tests</severity>
+      <symptom>Tests pass individually but fail when run together</symptom>
+      <symptom>Tests fail with unexpected cached values from previous tests</symptom>
+      <symptom>Test behavior changes based on execution order</symptom>
+
+      <context>
+        <situation>Adding global caching to services (image presence checks, digest verification)</situation>
+        <problem>Cache state persists between tests causing test pollution</problem>
+        <manifestation>3 tests failed with "Expected X but got cached Y from previous test"</manifestation>
+      </context>
+
+      <wrong>
+# Test file without cache cleanup
+class TestMyService:
+    def test_feature_1(self):
+        result = my_service.get_data("key1")  # Populates cache
+        assert result == "value1"
+
+    def test_feature_2(self):
+        # Expects fresh query but gets cached value from test_feature_1
+        result = my_service.get_data("key1")
+        assert result == "value2"  # FAILS - got cached "value1"
+</wrong>
+
+      <correct>
+# Test file with proper cache reset
+from src.ecreshore.services.cache_manager import reset_caches
+
+class TestMyService:
+    @pytest.fixture(autouse=True)
+    async def reset_cache(self):
+        """Reset cache state before each test."""
+        reset_caches()
+        yield
+        reset_caches()
+
+    def test_feature_1(self):
+        result = my_service.get_data("key1")
+        assert result == "value1"
+
+    def test_feature_2(self):
+        # Cache is clean, no pollution
+        result = my_service.get_data("key1")
+        assert result == "value2"  # WORKS
+</correct>
+
+      <detection>
+        <indicator>Tests pass when run individually: pytest test_file.py::test_name</indicator>
+        <indicator>Tests fail when run together: pytest test_file.py</indicator>
+        <indicator>Failure mentions unexpected cached values</indicator>
+        <indicator>Test execution order matters</indicator>
+        <indicator>Tests work after adding --forked flag (process isolation)</indicator>
+      </detection>
+
+      <root-causes>
+        <cause>Global cache instances persist across test functions</cause>
+        <cause>No cache cleanup in test fixtures</cause>
+        <cause>Tests assume clean state but inherit state from previous tests</cause>
+        <cause>Cache keys collide between tests (same repo/tag names)</cause>
+      </root-causes>
+
+      <solutions priority="recommended">
+        <solution>
+          <name>Add autouse fixture for cache reset</name>
+          <code>
+@pytest.fixture(autouse=True)
+async def reset_cache(self):
+    """Reset cache state before and after each test."""
+    reset_caches()
+    yield
+    reset_caches()
+          </code>
+          <when>Use in every test class that interacts with cached services</when>
+          <benefit>Automatic cleanup, no manual intervention needed</benefit>
+        </solution>
+      </solutions>
+
+      <solutions priority="alternative">
+        <solution>
+          <name>Use unique keys per test</name>
+          <code>
+def test_feature_1(self):
+    # Use unique repository name to avoid collisions
+    unique_repo = f"test-repo-{uuid.uuid4()}"
+    result = get_image(unique_repo, "latest")
+          </code>
+          <when>When adding cache reset fixture is not practical</when>
+          <downside>Clutters test code, easy to forget</downside>
+        </solution>
+
+        <solution>
+          <name>Disable cache in tests</name>
+          <code>
+@pytest.fixture(autouse=True)
+def disable_cache(self):
+    from src.ecreshore.cache_config import disable_cache, enable_cache
+    disable_cache()
+    yield
+    enable_cache()
+          </code>
+          <when>When testing business logic without caring about cache behavior</when>
+          <downside>Doesn't test cache integration</downside>
+        </solution>
+      </solutions>
+
+      <implementation-checklist>
+        <check>Identify all test files that call cached functions</check>
+        <check>Add reset_caches() autouse fixture to each test class</check>
+        <check>Import: from src.ecreshore.services.cache_manager import reset_caches</check>
+        <check>Verify with: pytest tests/ -v (all tests should pass)</check>
+        <check>Verify isolation: pytest tests/ --randomly (order shouldn't matter)</check>
+      </implementation-checklist>
+
+      <related-anti-patterns>
+        <pattern-ref>test-interdependence</pattern-ref>
+        <note>Cache pollution is a specific form of test interdependence</note>
+      </related-anti-patterns>
+
+      <lessons-learned>
+        <lesson>Global state (caches, singletons) requires explicit cleanup in tests</lesson>
+        <lesson>autouse=True fixtures are your friend for automatic cleanup</lesson>
+        <lesson>Always test both: individual test, full suite (catches pollution)</lesson>
+        <lesson>Cache keys should include all distinguishing parameters (region, registry, repo, tag)</lesson>
+        <lesson>Test failures mentioning "unexpected cached value" = pollution</lesson>
+      </lessons-learned>
+
+      <prevention>
+        <rule>When adding global caches, immediately add reset fixtures to all test files</rule>
+        <rule>Use autouse=True to make cleanup automatic</rule>
+        <rule>Test files that import cached services MUST reset cache state</rule>
+        <rule>Run full test suite after implementing caching to catch pollution</rule>
+      </prevention>
+
+      <real-world-example>
+        <scenario>Cache Integration Phase 3A Implementation</scenario>
+        <what-happened>
+          <event>Added caching to check_image_exists_in_ecr, get_enhanced_digest, get_platform_digests</event>
+          <event>Wrote 10 new tests with proper cache reset fixtures - all passed</event>
+          <event>Ran full test suite: 3 existing tests failed with cache pollution</event>
+          <event>Tests expected fresh data but got cached values from other tests</event>
+        </what-happened>
+        <resolution>
+          <action>Identified affected test files: test_digest_verification.py, test_skip_if_present_e2e.py</action>
+          <action>Added reset_caches() autouse fixture to those test files</action>
+          <action>All 694 tests passed</action>
+        </resolution>
+        <time-to-fix>5 minutes once problem was identified</time-to-fix>
+      </real-world-example>
+    </anti-pattern>
+
+    <anti-pattern id="testing-implementation-details-with-mocks">
+      <name>Testing Implementation Details Instead of Behavior</name>
+      <incident-date>2025-10-10</incident-date>
+      <severity>MEDIUM - Brittle Tests</severity>
+      <symptom>Tests break when refactoring even though behavior unchanged</symptom>
+      <symptom>Mock patches don't apply because they target internal methods</symptom>
+      <symptom>Tests check call_count on mocked internal methods</symptom>
+
+      <context>
+        <situation>Writing tests for cache integration - wanted to verify cache reduces calls</situation>
+        <mistake>Tried to patch internal methods and count how many times they're called</mistake>
+        <problem>Patches don't work (call_count stays 0) and tests check implementation not behavior</problem>
+      </context>
+
+      <wrong>
+# Testing implementation details (call counts on internal methods)
+@pytest.mark.asyncio
+async def test_cache_reduces_calls(self):
+    call_count = 0
+
+    async def mock_internal_method(self, repository, tag):
+        nonlocal call_count
+        call_count += 1
+        return some_result
+
+    # Patch internal method on class
+    with patch(
+        "src.module.MyClass._internal_method",  # Internal implementation detail
+        mock_internal_method
+    ):
+        # First call
+        await function(repository, tag)
+        assert call_count == 1  # Testing call count!
+
+        # Second call should hit cache
+        await function(repository, tag)
+        assert call_count == 1  # Still testing call count!
+</wrong>
+
+      <correct>
+# Testing behavior (cache works, correct results returned)
+@pytest.mark.asyncio
+async def test_cache_returns_correct_results(self):
+    # First call - cache miss
+    result1 = await function("repo", "tag")
+    assert result1 == expected_value
+    assert result1.some_property == expected_property
+
+    # Second call - should get same result from cache
+    result2 = await function("repo", "tag")
+    assert result2 == result1  # Same result
+    assert result2 == expected_value  # Correct value
+
+    # The BEHAVIOR is: function returns correct, consistent results
+    # We don't care HOW (whether from cache, API, or database)
+</correct>
+
+      <why-wrong>
+        <reason>Internal methods are implementation details that should be free to change</reason>
+        <reason>Patching methods on classes doesn't work when code creates new instances</reason>
+        <reason>Call counts test "how" not "what" - brittle and couples test to implementation</reason>
+        <reason>If you refactor (e.g., change caching strategy), tests break even if behavior unchanged</reason>
+        <reason>According to infrastructure-boundary-mock-pattern: only mock I/O boundaries, not your own code</reason>
+      </why-wrong>
+
+      <what-to-test-instead>
+        <test-type>Behavior tests</test-type>
+        <examples>
+          <example>Cache hit returns same result as cache miss</example>
+          <example>Different inputs create different cache keys</example>
+          <example>Cache errors don't break functionality (graceful degradation)</example>
+          <example>Cached results match expected values</example>
+        </examples>
+        <philosophy>Test WHAT the system does, not HOW it does it</philosophy>
+      </what-to-test-instead>
+
+      <detection>
+        <indicator>Tests use patch() on internal methods (names starting with _)</indicator>
+        <indicator>Tests check call_count or assert_called_once on internal methods</indicator>
+        <indicator>Mocks don't work (call_count stays 0) because instance created after patch</indicator>
+        <indicator>Tests have detailed knowledge of internal call chains</indicator>
+        <indicator>Tests break when you refactor without changing behavior</indicator>
+      </detection>
+
+      <correct-approach>
+        <principle>Test through the public API</principle>
+        <principle>Assert on outputs, not on internal state or call counts</principle>
+        <principle>Only mock external I/O boundaries (Docker, AWS, subprocess)</principle>
+        <principle>Keep your own service code real</principle>
+        <code-example>
+# Good: Test behavior through public API
+@pytest.mark.asyncio
+async def test_different_repos_have_different_cache_keys(self):
+    # Call with repo1
+    result1 = await get_digest(None, "repo1", "latest")
+
+    # Call with repo2
+    result2 = await get_digest(None, "repo2", "latest")
+
+    # Behavior test: different inputs should give different results
+    # (If cache keys collided, we'd get same result - that's the bug we're testing for)
+    assert result1 != result2
+        </code-example>
+      </correct-approach>
+
+      <lessons-learned>
+        <lesson>If mock patches don't apply, you're probably mocking the wrong thing</lesson>
+        <lesson>Internal methods starting with _ should never be mocked in tests</lesson>
+        <lesson>Call counts are implementation details - test observable behavior instead</lesson>
+        <lesson>Tests that check "how many times X was called" are brittle</lesson>
+        <lesson>Per infrastructure-boundary-mock-pattern: mock I/O, keep business logic real</lesson>
+        <lesson>If tests break on refactoring when behavior unchanged = testing implementation</lesson>
+      </lessons-learned>
+
+      <resolution-in-real-scenario>
+        <what-happened>Wrote 6 tests that mocked internal methods and checked call counts</what-happened>
+        <problem>Mocks didn't work (call_count stayed 0), tests were brittle</problem>
+        <solution>Deleted those 6 tests - the 10 behavior-focused tests were sufficient</solution>
+        <tests-kept>
+          <test>Cache hit returns same result as cache miss</test>
+          <test>Different repos/tags create different cache keys</test>
+          <test>Graceful degradation when cache fails</test>
+          <test>Cache can be disabled</test>
+          <test>Cache returns proper result objects</test>
+        </tests-kept>
+        <result>10 clean behavior tests, no brittle implementation tests</result>
+        <coverage>All important behaviors covered without testing internals</coverage>
+      </resolution-in-real-scenario>
+
+      <related-patterns>
+        <pattern-ref>infrastructure-boundary-mock-pattern</pattern-ref>
+        <note>Only mock I/O boundaries, not your own services</note>
+        <pattern-ref>test-refactoring-pattern</pattern-ref>
+        <note>Replace brittle mocks with behavior tests</note>
+        <pattern-ref>test-internal-methods</pattern-ref>
+        <note>Don't test private/internal methods directly</note>
+      </related-patterns>
+    </anti-pattern>
+
+    <anti-pattern id="unnecessary-complexity-hard-to-test">
+      <name>Unnecessary Complexity Makes Code Hard to Test</name>
+      <severity>HIGH - Design Flaw</severity>
+
+      <core-principle>
+        If testing new code creates complex tests, the complexity of the new code needs to be reconsidered.
+        Hard-to-test code is often over-complicated code. Simplify code first, not tests.
+      </core-principle>
+
+      <triggers>
+        <trigger>Tests need elaborate setup: cache mocking, monkeypatching, process isolation</trigger>
+        <trigger>Tests pass individually but fail when run together (order-dependent)</trigger>
+        <trigger>Cannot test with fake services (code bypasses them to hit real infrastructure)</trigger>
+        <trigger>Writing test fixtures harder than writing the code itself</trigger>
+        <trigger>Method has 60+ lines but always returns same fallback value anyway</trigger>
+        <trigger>Multiple try/except blocks all falling back to same default</trigger>
+      </triggers>
+
+      <action>When you see these triggers: STOP. Question the production code design, not test strategy.</action>
+
+      <example>
+        <problem>60-line method calls external tool to "normalize" authoritative data, always falls back to original anyway</problem>
+        <test-symptoms>
+          - Tests pass individually, fail together (cache pollution)
+          - Need cache mocking, monkeypatching, process isolation
+          - Fake services don't work (code bypasses to hit real infrastructure)
+        </test-symptoms>
+        <attempted-fixes>Cache reset fixtures, disable caching, monkeypatching - all failed</attempted-fixes>
+        <root-cause>Code was making unnecessary external calls that provided no value</root-cause>
+        <solution>Deleted 32 lines of complexity, just return authoritative data directly</solution>
+        <results>60→28 lines, tests now trivial, no mocking needed, 100% reliable</results>
+      </example>
+
+      <rules>
+        <rule>If all error paths return the same fallback, delete the complex path</rule>
+        <rule>Don't call external tools to "enhance" data you already have authoritatively</rule>
+        <rule>If tests don't work with fake services, code is over-coupled to infrastructure</rule>
+        <rule>When tests need elaborate setup, ask: "Can production code be simpler?"</rule>
+        <rule>User feedback "testing is complex" = signal to simplify code, not add test machinery</rule>
+      </rules>
+
+      <impact-metrics>60min trying to fix tests → 5min simplifying code (12x faster)</impact-metrics>
+    </anti-pattern>
+
+    <anti-pattern id="optimistic-complexity-estimate">
+      <name>Overly Optimistic Complexity Reduction Estimates</name>
+      <incident-date>2025-11-09</incident-date>
+      <severity>MEDIUM - Incorrect Expectations</severity>
+      <symptom>Refactoring achieves 30% reduction instead of expected 60-70%</symptom>
+      <symptom>Disappointment when function remains above target complexity</symptom>
+      <symptom>Feeling that refactoring "failed" despite significant improvement</symptom>
+
+      <context>
+        <situation>Refactoring list_images() in ecr_repository.py (CC=19 → CC=13)</situation>
+        <initial-estimate>65-70% reduction to CC=6-7</initial-estimate>
+        <actual-result>31.6% reduction to CC=13 (Grade D→C)</actual-result>
+        <gap>33-38% over-estimate in reduction potential</gap>
+      </context>
+
+      <wrong>
+"This function has CC=19. All 19 decision points look extractable.
+I can reduce this to CC=6-8 (65% reduction) by extracting helpers."
+
+Assumptions:
+- All complexity is in business logic
+- Every decision point can be extracted
+- Target complexity should match pure logic functions
+- Service layer can reach CC=4-6 like CLI commands
+</wrong>
+
+      <correct>
+"This AWS service function has CC=19. Let me categorize decision points:
+- 12 points (63%) are duplicated cache handling → Extractable
+- 7 points (37%) are pagination loops and API coordination → Inherent
+
+Realistic target for service layer: CC=10-13 (30-40% reduction)
+This is Grade C (Manageable), which is acceptable for orchestration."
+
+Analysis approach:
+- Categorize each decision point: extractable vs inherent
+- Consider function type (service, CLI, display, pure logic)
+- Set expectations based on function type patterns
+- Accept that some complexity is the cost of orchestration
+</correct>
+
+      <why-wrong>
+        <reason>Not all complexity is extractable - orchestration requires decision points</reason>
+        <reason>Service layer functions have inherent coordination complexity</reason>
+        <reason>Pagination loops, API handling, error boundaries are unavoidable</reason>
+        <reason>Comparing service layer to pure logic functions sets wrong expectations</reason>
+        <reason>Over-extraction can harm readability</reason>
+      </why-wrong>
+
+      <complexity-by-function-type>
+        <function-type type="pure-logic">
+          <examples>Validation, calculations, data transformations</examples>
+          <typical-reduction>50-60%</typical-reduction>
+          <target-cc>4-6</target-cc>
+          <extractable-percentage>80-90%</extractable-percentage>
+          <reason>All complexity is decision logic, highly extractable</reason>
+        </function-type>
+
+        <function-type type="display">
+          <examples>Rich tables, console output, formatters</examples>
+          <typical-reduction>40-50%</typical-reduction>
+          <target-cc>5-7</target-cc>
+          <extractable-percentage>60-70%</extractable-percentage>
+          <reason>Data transformation extractable, UI orchestration remains</reason>
+        </function-type>
+
+        <function-type type="service">
+          <examples>AWS APIs, external services, database operations</examples>
+          <typical-reduction>30-40%</typical-reduction>
+          <target-cc>10-13</target-cc>
+          <extractable-percentage>50-65%</extractable-percentage>
+          <reason>Orchestration complexity inherent, helpers for repeated patterns</reason>
+        </function-type>
+
+        <function-type type="cli">
+          <examples>Click/Typer command entry points</examples>
+          <typical-reduction>50-60%</typical-reduction>
+          <target-cc>4-6</target-cc>
+          <extractable-percentage>80-90%</extractable-percentage>
+          <reason>Validation and execution logic fully extractable</reason>
+        </function-type>
+      </complexity-by-function-type>
+
+      <inherent-complexity-sources>
+        <source>Pagination loops (for page in pages, for item in page)</source>
+        <source>API response handling (if page["data"], if response["status"])</source>
+        <source>Error boundary coordination (try/except wrapping external calls)</source>
+        <source>Resource lifecycle management (acquire, use, cleanup)</source>
+        <source>State machine orchestration (step 1, step 2, step 3)</source>
+        <source>Conditional feature flags (if feature_enabled, if tagged_only)</source>
+      </inherent-complexity-sources>
+
+      <real-example>
+        <function>list_images (ecr_repository.py)</function>
+        <initial-cc>19 (Grade D - Difficult)</initial-cc>
+        <final-cc>13 (Grade C - Manageable)</final-cc>
+        <reduction>31.6%</reduction>
+        <decision-point-analysis>
+          <extractable>12 points (63%) - Cache handling, parameter construction</extractable>
+          <inherent>7 points (37%) - Pagination loops, API coordination, error boundaries</inherent>
+        </decision-point-analysis>
+        <helpers-extracted>4 functions with avg CC=4.0</helpers-extracted>
+        <outcome>Significant improvement despite being below initial estimate</outcome>
+        <lesson>CC=13 is realistic for AWS service integration, Grade C is acceptable</lesson>
+      </real-example>
+
+      <fix>
+        <step>Before refactoring, analyze function type (pure logic, display, service, CLI)</step>
+        <step>Categorize each decision point: extractable vs inherent orchestration</step>
+        <step>Count extractable percentage: (extractable / total) * 100%</step>
+        <step>Set realistic target based on function type (see table above)</step>
+        <step>Adjust down by 10-20% for readability preservation</step>
+        <step>Accept that some complexity is unavoidable</step>
+        <step>Recognize when "Perfect is the enemy of good"</step>
+      </fix>
+
+      <when-to-stop-refactoring>
+        <guideline>Service layer: CC=10-13 is realistic and acceptable</guideline>
+        <guideline>Further extraction would harm readability</guideline>
+        <guideline>Grade C (Manageable) is good enough for orchestration</guideline>
+        <guideline>Diminishing returns: 80% of benefit achieved with reasonable effort</guideline>
+        <guideline>Remaining complexity is inherent to the coordination task</guideline>
+      </when-to-stop-refactoring>
+
+      <estimation-technique>
+        <step>1. Calculate current complexity (e.g., CC=19)</step>
+        <step>2. Identify function type (pure logic, display, service, CLI)</step>
+        <step>3. List all decision points and categorize each</step>
+        <step>4. Count extractable vs inherent decision points</step>
+        <step>5. Apply function type reduction percentage</step>
+        <step>6. Set realistic target: current_cc * (1 - reduction_pct)</step>
+        <step>7. Communicate range: "Target CC=10-13" not "Target CC=6"</step>
+      </estimation-technique>
+
+      <benefits-of-realistic-estimates>
+        <benefit>Avoids disappointment when targets aren't met</benefit>
+        <benefit>Recognizes significant improvements (D→C grade jump)</benefit>
+        <benefit>Prevents over-refactoring that harms readability</benefit>
+        <benefit>Sets appropriate expectations for stakeholders</benefit>
+        <benefit>Focuses on achievable, valuable improvements</benefit>
+      </benefits-of-realistic-estimates>
+
+      <lessons-learned>
+        <lesson>Service layer functions naturally have higher complexity than pure logic</lesson>
+        <lesson>Some complexity is the cost of doing business (pagination, API coordination)</lesson>
+        <lesson>Grade C (Manageable) is acceptable for AWS service integration</lesson>
+        <lesson>A 30-40% reduction in service layer is as valuable as 50-60% in pure logic</lesson>
+        <lesson>Categorizing decision points before estimating prevents over-optimism</lesson>
+      </lessons-learned>
+
+      <related-patterns>
+        <related>complexity-reduction-workflow - Now includes realistic-expectations section</related>
+        <related>service-integration-pattern - Guidance on acceptable service layer complexity</related>
+      </related-patterns>
+
+      <impact>
+        Prevents "failure" perception when achieving significant but below-estimate reductions.
+        Guides appropriate expectations for different function types.
+      </impact>
+    </anti-pattern>
+
+  </anti-patterns>
+</support-file>

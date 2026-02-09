@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<test-knowledge-base>
+  <!--
+    CLAUDE TEST BRAIN: Metadata and Routing Configuration
+    Location: brain/metadata.xml (source of truth)
+
+    THIS FILE IS METADATA-ONLY (as of 2025-10-04)
+    Moved to brain/ directory (2025-10-07) for consolidation
+
+    Source of truth for patterns: brain/patterns/*.xml
+    Source of truth for support:  brain/support/*.xml
+    Source of truth for routing: brain/metadata.xml (this file)
+
+    This file contains:
+    - Version history and changelog
+    - Intent-pattern-map (routing queries to pattern files)
+    - Design philosophy and principles
+
+    Generated artifacts:
+    - brain/index.xml (auto-generated routing + manifest)
+
+    To add/modify patterns:
+    1. Edit pattern files directly in brain/patterns/
+    2. Update routing in brain/metadata.xml if needed
+    3. Run: uv run python brain/update_index.py
+    4. Validate: uv run python brain/validate_brain.py
+  -->
+
+  <meta>
+    <version>2.0</version>
+    <codebase>ecreshore</codebase>
+    <test-framework>pytest + pytest-asyncio</test-framework>
+    <last-updated>2025-11-11</last-updated>
+    <architecture>Metadata-only monolith + extracted patterns</architecture>
+    <changelog>
+      <change version="2.0" date="2025-11-11">Added method-contract-verification-pattern and docker-digest-types support document from digest comparison regression root cause analysis. Pattern documents anti-pattern: method names that promise behavior X but implementation does Y. Detection signals: unused parameters, asymmetric paired methods, docstrings contradicting architecture. Support document defines manifest digest vs platform-specific digest, when to use each, and critical principle that they are NEVER directly comparable. Real-world incident: get_target_platform_specific_digest() returned manifest digest for 30 days (2025-10-12 to 2025-11-11), causing multi-arch image comparison failures. Fixed via root-cause-analysis-methodology: traced backwards from debug output through data flow to false assumption encoded in docstring "ECR digest can be directly compared with source digests."</change>
+      <change version="1.9" date="2025-11-03">Added root-cause-analysis-methodology.xml support file (v1.0 → v1.1). Documents systematic investigation methodology for tracing issues from surface symptoms through data model to design assumptions. Includes code smell patterns (mutual exclusivity in field names, parser-model mismatches), Socratic question templates, and anti-patterns in investigation. Enhanced with token-efficient investigation guidance: progressive disclosure (ctags → Grep → Read), 3-tier tool usage with token costs (50 vs 500 vs 3000+ tokens), and token-inefficient investigation anti-pattern. Real-world lessons: (1) Docker image scanner showed digest in Tag column - root cause was data model assuming tag OR digest instead of supporting both simultaneously, (2) Investigation agents reading 5 full files when ctags + Grep would suffice - token waste prevented deep analysis.</change>
+      <change version="1.8" date="2025-10-14">Added cache-aware-test-pattern from Phase 3B test failure analysis. Documents cache pollution between tests, force_refresh parameter usage, and test isolation strategies. Updated async-mock-pattern with fixture pre-configuration guidance. Added cache-pollution-between-tests smell to test-smell-detection.xml. Real-world lesson: 2 of 5 test failures caused by cache keys not including digests.</change>
+      <change version="1.7" date="2025-10-10">Added markdown-to-xml-conversion-pattern from TODO.md → TODO.xml conversion. Documents systematic approach to converting unstructured markdown into machine-parseable XML with explicit schema, queryability, and automation potential.</change>
+      <change version="1.6" date="2025-10-09">Fixed batch command summary reporting bug - added missing 'skipped' key to get_batch_statistics() return value. Lesson: When adding new status states to enums, ensure all aggregate/statistics methods include the new state in their calculations and return values.</change>
+      <change version="1.5" date="2025-10-06">Added dataclass-property-pattern, display-helper-extraction-pattern, complexity-reduction-workflow (support), and enhanced cli-testing-pattern with numbered orchestration steps from 10-function refactoring initiative</change>
+      <change version="1.4" date="2025-10-04">Refactored to metadata-only architecture - removed pattern duplication, patterns now live exclusively in brain/patterns/ and brain/support/</change>
+      <change version="1.3" date="2025-09-30">Added test refactoring pattern, pure function extraction, parameterized testing, and test smell detection from test suite refactoring experience</change>
+      <change version="1.2" date="2025-09-30">Added implementation validation pattern, intentional failure testing, and log level management from Phase 1 completion</change>
+      <change version="1.1" date="2025-09-30">Added async fixture pattern, factory fixture pattern, and fake service refactoring lessons from test_skip_if_present_e2e.py refactoring</change>
+      <change version="1.0" date="2025-09-30">Initial version with core async testing patterns</change>
+    </changelog>
+  </meta>
+
+  <design-philosophy>
+    <principles>
+      <principle>Pattern-action mappings for quick retrieval</principle>
+      <principle>Complete executable examples (no partial code)</principle>
+      <principle>Explicit decision boundaries with boolean logic</principle>
+      <principle>Semantic clustering by intent, not structure</principle>
+      <principle>Negative examples (anti-patterns) alongside positive</principle>
+      <principle>Contextual anchors (when/why/what-breaks)</principle>
+    </principles>
+
+    <testing-philosophy>
+      <rule>Zero mocks for services you own - use integration tests or fakes</rule>
+      <rule>Mock only external boundaries (AWS, Docker, Kubernetes, HTTP)</rule>
+      <rule>Extract pure functions from I/O for trivial unit testing</rule>
+      <rule>Use fixtures for reusable test infrastructure, not mocks</rule>
+      <rule>Integration tests are preferable to mock-heavy unit tests</rule>
+    </testing-philosophy>
+  </design-philosophy>
+
+  <!-- INTENT-BASED PATTERN MATCHING: Maps user request to implementation -->
+  <intent-pattern-map>
+    <intent query="test async function|test async method|async test|awaitable">
+      <pattern-id>async-test-basic</pattern-id>
+      <required-imports>pytest, pytest.mark.asyncio</required-imports>
+      <must-have>@pytest.mark.asyncio decorator</must-have>
+      <must-have>async def test_ function signature</must-have>
+      <must-have>await on all async calls</must-have>
+    </intent>
+
+    <intent query="mock async|mock awaitable|AsyncMock|async method mock">
+      <pattern-id>async-mock-pattern</pattern-id>
+      <required-imports>unittest.mock.AsyncMock</required-imports>
+      <must-have>AsyncMock (NOT Mock)</must-have>
+      <what-breaks>Mock() is not awaitable - causes TypeError</what-breaks>
+    </intent>
+
+    <intent query="test concurrency|test parallel|test semaphore|test rate limit|concurrent execution">
+      <pattern-id>concurrency-test-pattern</pattern-id>
+      <required-imports>asyncio, pytest.mark.asyncio</required-imports>
+      <must-have>await asyncio.sleep(0.01) in mock</must-have>
+      <must-have>tracking variables (nonlocal)</must-have>
+      <what-breaks>Without sleep, no context switch - test passes incorrectly</what-breaks>
+    </intent>
+
+    <intent query="test streaming|test async generator|test pagination|async for">
+      <pattern-id>async-generator-pattern</pattern-id>
+      <required-imports>pytest.mark.asyncio, AsyncMock</required-imports>
+      <must-have>async def generator with yield</must-have>
+    </intent>
+
+    <intent query="integration test|end to end|e2e|real service|no mocks">
+      <pattern-id>integration-test-pattern</pattern-id>
+      <must-not-have>Mock objects for owned services</must-not-have>
+      <must-have>Real service instances</must-have>
+      <philosophy>Zero mocks for services you own</philosophy>
+    </intent>
+
+    <intent query="slow integration test|fast test with real logic|mock I/O boundary|infrastructure mock|test too slow">
+      <pattern-id>infrastructure-boundary-mock-pattern</pattern-id>
+      <must-have>Mock only I/O boundaries (Docker, AWS, subprocess)</must-have>
+      <must-not-have>Mock business logic or pure functions</must-not-have>
+      <philosophy>Mock data structures at I/O boundaries, keep decision logic real</philosophy>
+      <benefit>99% speedup (15s → 0.1s) while testing real 250+ line algorithms</benefit>
+    </intent>
+
+    <intent query="should I mock|when to mock|fake vs mock|mock or fake">
+      <decision-tree-id>mock-vs-fake-decision</decision-tree-id>
+    </intent>
+
+    <intent query="fake service|fake implementation|reusable fake|test double">
+      <pattern-id>fake-service-pattern</pattern-id>
+      <required-imports>None - implement fake classes</required-imports>
+      <must-have>Fake class with same interface as real service</must-have>
+      <must-have>Track calls for verification</must-have>
+      <philosophy>Fakes are better than mocks for your own services</philosophy>
+    </intent>
+
+    <intent query="test fixture|shared setup|reusable test data">
+      <pattern-id>fixture-pattern</pattern-id>
+      <required-imports>pytest.fixture</required-imports>
+    </intent>
+
+    <intent query="test context manager|async with|test resource cleanup">
+      <pattern-id>async-context-manager-pattern</pattern-id>
+      <must-have>async with statement</must-have>
+    </intent>
+
+    <intent query="test hangs|test stuck|infinite wait|no event loop">
+      <debugging-id>common-async-failures</debugging-id>
+    </intent>
+
+    <intent query="async fixture|fixture async|pytest-asyncio fixture">
+      <pattern-id>async-fixture-pattern</pattern-id>
+      <required-imports>pytest_asyncio.fixture</required-imports>
+      <must-have>@pytest_asyncio.fixture decorator</must-have>
+      <what-breaks>Using @pytest.fixture on async fixture - coroutine not awaited</what-breaks>
+    </intent>
+
+    <intent query="factory fixture|parameterized fixture|fixture builder">
+      <pattern-id>factory-fixture-pattern</pattern-id>
+      <required-imports>pytest.fixture</required-imports>
+      <must-have>Return a callable function</must-have>
+    </intent>
+
+    <intent query="fixture not found|fixture naming confusion|factory vs direct fixture|fixture naming error">
+      <pattern-id>pytest-fixture-factory-pattern</pattern-id>
+      <problem>Tests fail with fixture 'X' not found error</problem>
+      <must-have>Consistent factory fixture usage across all tests</must-have>
+      <what-breaks>Mixing factory fixtures (make_X) with direct fixture names (X)</what-breaks>
+    </intent>
+
+    <intent query="validate implementation|check what exists|before implementing">
+      <pattern-id>validate-before-implement-pattern</pattern-id>
+      <philosophy>Always validate existing implementation before estimating effort</philosophy>
+    </intent>
+
+    <intent query="test error reporting|error aggregation|test with failures">
+      <pattern-id>intentional-failure-test-pattern</pattern-id>
+      <must-have>Test config with intentional failures</must-have>
+    </intent>
+
+    <intent query="log level|logger pollution|verbose logging|clean output">
+      <pattern-id>log-level-management-pattern</pattern-id>
+      <must-have>logger.debug for internal, logger.error for user-facing</must-have>
+    </intent>
+
+    <intent query="refactor tests|brittle tests|tests break on refactoring|mock-heavy tests">
+      <pattern-id>test-refactoring-pattern</pattern-id>
+      <philosophy>Replace brittle mocks with integration tests and pure function extraction</philosophy>
+    </intent>
+
+    <intent query="extract pure function|testable logic|business logic in async|make testable">
+      <pattern-id>pure-function-extraction-pattern</pattern-id>
+      <philosophy>Separate pure logic from I/O for trivial testing</philosophy>
+    </intent>
+
+    <intent query="parameterize test|test multiple cases|pytest.mark.parametrize|test variations">
+      <pattern-id>parameterized-test-pattern</pattern-id>
+      <must-have>@pytest.mark.parametrize decorator</must-have>
+    </intent>
+
+    <intent query="test smells|code smell in tests|test quality|brittle test indicators">
+      <section-id>test-smell-detection</section-id>
+      <philosophy>Proactive identification of test anti-patterns</philosophy>
+    </intent>
+
+    <intent query="test cache|cache test|test caching|cache pollution|test isolation cache|cached code test">
+      <pattern-id>cache-aware-test-pattern</pattern-id>
+      <must-have>Cache reset fixture with autouse=True</must-have>
+      <must-have>Use force_refresh to bypass cache for logic tests</must-have>
+      <what-breaks>Tests pass individually, fail together due to cache hits</what-breaks>
+      <philosophy>Cache keys may not include all distinguishing factors</philosophy>
+    </intent>
+
+    <intent query="test CLI|test click command|test typer|CLI testing|command line test">
+      <pattern-id>cli-testing-pattern</pattern-id>
+      <must-have>Extract business logic from CLI framework</must-have>
+      <must-have>Pure validation functions returning dataclasses</must-have>
+      <philosophy>Test business logic, not framework integration</philosophy>
+    </intent>
+
+    <intent query="validation dataclass|validation function|validate and return|validated config">
+      <pattern-id>validation-dataclass-pattern</pattern-id>
+      <must-have>Validation function returns @dataclass</must-have>
+      <what-breaks>Returning tuples or dicts - error-prone unpacking</what-breaks>
+      <philosophy>Validated data should be structured and type-safe</philosophy>
+    </intent>
+
+    <intent query="dataclass property|computed property|derived state|dataclass with logic">
+      <pattern-id>dataclass-property-pattern</pattern-id>
+      <must-have>@property decorator on dataclass</must-have>
+      <must-have>Property returns derived/computed value</must-have>
+      <philosophy>Dataclasses are more than data bags - add computed properties for derived state</philosophy>
+      <benefit>Reduces complexity by centralizing repeated boolean/calculation logic</benefit>
+    </intent>
+
+    <intent query="refactor display function|Rich table complexity|console output refactoring|UI function too complex">
+      <pattern-id>display-helper-extraction-pattern</pattern-id>
+      <must-have>Extract data transformation to pure helpers</must-have>
+      <must-have>Main function pure UI orchestration</must-have>
+      <philosophy>Display functions should orchestrate UI primitives, not transform data</philosophy>
+      <specialization-of>pure-function-extraction-pattern</specialization-of>
+      <frameworks>Rich, console, Click output</frameworks>
+    </intent>
+
+    <intent query="how to reduce complexity|refactor complex function|complexity too high|systematic refactoring">
+      <workflow-id>complexity-reduction-workflow</workflow-id>
+      <philosophy>Repeatable 7-phase process for complexity refactoring</philosophy>
+      <proven-success>10 functions completed with 40-60% reduction</proven-success>
+    </intent>
+
+    <intent query="convert markdown to xml|markdown to structured format|md to xml|structured documentation|TODO xml">
+      <pattern-id>markdown-to-xml-conversion-pattern</pattern-id>
+      <must-have>Well-formed XML with semantic elements</must-have>
+      <must-have>Metadata section with version and dates</must-have>
+      <must-have>CDATA sections for code blocks</must-have>
+      <philosophy>Structure enables automation and queryability</philosophy>
+      <benefit>Machine-parseable while remaining human-readable</benefit>
+    </intent>
+
+    <intent query="next task|what's next|pending tasks|TODO list|task list|analyze TODO|check tasks|mark completed|update TODO">
+      <pattern-id>todo-management-pattern</pattern-id>
+      <tool>doc/todo_query.py</tool>
+      <must-have>Query: --status pending|completed --category --summary</must-have>
+      <must-have>Update: --update --function --file --line --set-status --date</must-have>
+      <philosophy>Use structured CLI tool instead of manual TODO.xml editing</philosophy>
+      <benefit>Programmatic task filtering and status updates</benefit>
+    </intent>
+
+    <intent query="python decorator|decorator pattern|decorator with dependency|cache decorator|implement decorator|circular import decorator">
+      <pattern-id>python-decorator-pattern</pattern-id>
+      <must-have>@wraps(func) to preserve metadata</must-have>
+      <must-have>Lazy import inside wrapper (avoid circular imports)</must-have>
+      <must-have>Graceful degradation with try/except</must-have>
+      <must-have>Support *args and **kwargs</must-have>
+      <philosophy>Decorators should be declarative, resilient, and testable</philosophy>
+      <benefit>80% reduction in boilerplate for cross-cutting concerns</benefit>
+      <real-world-use>@cached decorator - 20 lines manual caching → 1 line decorator</real-world-use>
+    </intent>
+
+    <intent query="analyze output|investigate issue|root cause|debug behavior|why is this happening|understand failure|trace issue">
+      <methodology-id>root-cause-analysis-methodology</methodology-id>
+      <philosophy>Trace backwards from symptoms through data model to design assumptions</philosophy>
+      <must-have>Examine actual code, don't speculate</must-have>
+      <must-have>Question field naming and data structure assumptions</must-have>
+      <what-breaks>Stopping at surface symptoms (UI, display) without investigating data layer</what-breaks>
+    </intent>
+
+    <intent query="data model design|field naming|parser design|information loss|data structure issue">
+      <methodology-id>root-cause-analysis-methodology</methodology-id>
+      <focus>Code smell patterns: mutual exclusivity in field names, parser-model mismatches</focus>
+      <philosophy>Field names reveal design assumptions - question whether they're correct</philosophy>
+    </intent>
+
+    <intent query="how to investigate|investigation methodology|debugging approach|systematic analysis">
+      <methodology-id>root-cause-analysis-methodology</methodology-id>
+      <workflow>5-phase investigation: Symptoms → Data Layer → Source Code → Assumptions → Verify</workflow>
+    </intent>
+
+    <intent query="sync function async call|event loop handling|sync calling async|async cache from sync|asyncio.run error">
+      <pattern-id>async-sync-bridge-pattern</pattern-id>
+      <must-have>Handle both running and non-running event loops</must-have>
+      <must-have>Graceful error handling for cache/async operations</must-have>
+      <philosophy>Extract async/sync bridge logic to eliminate 5-7 decision points per call site</philosophy>
+      <complexity-reduction>83% reduction in async bridge complexity</complexity-reduction>
+      <real-world-use>list_images cache handling - 12 decision points → 2</real-world-use>
+    </intent>
+
+    <intent query="AWS API integration|external service integration|service layer refactoring|AWS pagination|boto3 integration">
+      <pattern-id>service-integration-pattern</pattern-id>
+      <must-have>Extract cache keys, parameter builders, async bridges</must-have>
+      <must-have>Accept CC=10-13 as realistic for service layer</must-have>
+      <philosophy>Strategic extraction while accepting inherent orchestration complexity</philosophy>
+      <target-reduction>30-40% for AWS/external service functions</target-reduction>
+      <acceptable-complexity>Grade C (Manageable) for service layer</acceptable-complexity>
+    </intent>
+
+    <intent query="performance analysis|AST analysis|complexity audit|cyclomatic complexity|code metrics|analyze complexity|identify hotspots">
+      <pattern-id>ast-performance-analysis-pattern</pattern-id>
+      <tools>brain/tools/ast_performance_analyzer.py, brain/tools/async_pattern_analyzer.py</tools>
+      <must-have>Run AST analyzer on entire codebase</must-have>
+      <must-have>Review complexity-audit.md report</must-have>
+      <threshold>Functions >15 complexity require refactoring</threshold>
+      <philosophy>Automated static analysis provides objective complexity metrics</philosophy>
+      <benefit>Identifies optimization opportunities humans miss</benefit>
+    </intent>
+
+    <intent query="method naming|method contract|misleading method name|method promises|unused parameters|asymmetric methods">
+      <pattern-id>method-contract-verification-pattern</pattern-id>
+      <must-have>Method names match implementation behavior</must-have>
+      <must-have>No "unused" parameters in production code</must-have>
+      <must-have>Paired methods use identical approaches</must-have>
+      <what-breaks>Method name promises X but implementation does Y</what-breaks>
+      <detection-signals>Unused parameters, asymmetric paired methods, docstrings contradicting architecture</detection-signals>
+    </intent>
+
+    <intent query="docker digest|manifest digest|platform specific digest|digest types|multi-arch digest|ECR digest|image digest">
+      <support-id>docker-digest-types</support-id>
+      <must-have>Understand manifest vs platform-specific digest distinction</must-have>
+      <must-have>Never directly compare different digest types</must-have>
+      <critical-principle>Manifest digests and platform-specific digests are NEVER comparable</critical-principle>
+      <extraction-methods>ECR API (manifest), buildx imagetools (platform-specific), Docker inspect (platform-specific)</extraction-methods>
+    </intent>
+  </intent-pattern-map>
+
+  <!--
+    PATTERN CONTENT REMOVED
+
+    All executable patterns are now in: brain/patterns/*.xml
+    All support sections are now in:   brain/support/*.xml
+
+    Use brain/index.xml for routing and manifest.
+    Use brain/update_index.py to regenerate index from patterns.
+  -->
+
+</test-knowledge-base>

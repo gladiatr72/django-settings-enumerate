@@ -1,0 +1,429 @@
+<support-file>
+  <meta>
+    <file-id>root-cause-analysis-methodology</file-id>
+    <category>methodology</category>
+    <version>1.1</version>
+    <created>2025-11-03</created>
+    <last-updated>2025-11-03</last-updated>
+  </meta>
+  <methodology>
+    <name>Root Cause Analysis Methodology</name>
+    <purpose>Systematic investigation process to identify underlying causes, not surface symptoms</purpose>
+    <philosophy>Surface symptoms are effects. Root causes are architectural decisions, data model constraints, or design assumptions. Effective investigation requires tracing backwards from symptoms through multiple layers.</philosophy>
+    <target-audience>Developers investigating bugs, analyzing output, or understanding unexpected behavior</target-audience>
+
+    <core-principles>
+      <principle>
+        <name>Answer What Was Asked</name>
+        <description>Provide factual analysis without opinions, assessments, or recommendations unless explicitly requested</description>
+        <anti-pattern>User asks "analyze this output" → You respond with "this is excellent" or "you should do X"</anti-pattern>
+        <correct-pattern>User asks "analyze this output" → You respond with factual observations about what the output shows</correct-pattern>
+        <rationale>Unsolicited opinions waste tokens and obscure facts. Users need data first, opinions second.</rationale>
+      </principle>
+
+      <principle>
+        <name>Don't Stop at Symptoms</name>
+        <description>Surface issues (UI truncation, error messages) are symptoms, not causes</description>
+        <anti-pattern>Table columns truncated → "This is a formatting issue"</anti-pattern>
+        <correct-pattern>Table columns truncated → "What data is missing from the underlying model?"</correct-pattern>
+        <rationale>Fixing symptoms doesn't fix causes. Root causes create symptoms across multiple surfaces.</rationale>
+      </principle>
+
+      <principle>
+        <name>Follow the Data Architecture</name>
+        <description>Trace what exists in source data vs. what is captured vs. what is displayed</description>
+        <investigation-chain>Source Data → Parser → Data Model → Business Logic → Display Layer</investigation-chain>
+        <key-question>At which layer is information lost or misrepresented?</key-question>
+      </principle>
+
+      <principle>
+        <name>Verify, Don't Speculate</name>
+        <description>Examine actual code instead of guessing behavior</description>
+        <anti-pattern>"The scanner probably extracts tags incorrectly"</anti-pattern>
+        <correct-pattern>Read parser code to see exactly how it handles tags</correct-pattern>
+        <rationale>Speculation wastes time and leads to wrong conclusions. Code is the source of truth.</rationale>
+      </principle>
+
+      <principle>
+        <name>Use Token-Efficient Investigation Tools</name>
+        <description>Apply progressive disclosure: start with cheapest tools, escalate to expensive ones only when needed</description>
+        <rationale>Reading entire files wastes tokens. Most investigations only need specific symbols or functions.</rationale>
+        <progressive-disclosure>
+          <tier level="1" cost="cheapest">
+            <tool>mcp_ctags</tool>
+            <purpose>Locate symbols, classes, functions without reading files</purpose>
+            <when>Finding where something is defined</when>
+            <example>Use ctags to find ImageReference class location instead of globbing for files</example>
+          </tier>
+          <tier level="2" cost="medium">
+            <tool>Grep with context flags (-A, -B, -C)</tool>
+            <purpose>Read specific functions or code sections with surrounding context</purpose>
+            <when>Understanding specific function logic</when>
+            <example>Grep for "def parse_image_reference" with -A 30 to see the function</example>
+          </tier>
+          <tier level="3" cost="expensive">
+            <tool>Full file Read</tool>
+            <purpose>Complete file context, multiple related functions, understanding relationships</purpose>
+            <when>Need to see entire class, multiple methods, or full module structure</when>
+            <example>Read entire k8s_models.py when understanding multiple interrelated dataclasses</example>
+          </tier>
+        </progressive-disclosure>
+        <anti-pattern>Reading 5 full files to find one function definition</anti-pattern>
+        <correct-pattern>Use ctags to locate, then Grep with context to read just that function</correct-pattern>
+        <token-impact>ctags (50 tokens) vs Grep context (500 tokens) vs Full read (3000+ tokens)</token-impact>
+      </principle>
+
+      <principle>
+        <name>Question Design Assumptions</name>
+        <description>Field names and data structures reveal assumptions. Question whether those assumptions are correct.</description>
+        <example>Field named "tag_or_digest" assumes mutual exclusivity, but Docker images can have both simultaneously</example>
+        <key-questions>
+          <question>Does "or" in a field name indicate incorrect mutual exclusivity assumption?</question>
+          <question>Does the data structure support all valid states of the source data?</question>
+          <question>Are constraints in the model artificial or inherent to the domain?</question>
+        </key-questions>
+      </principle>
+
+      <principle>
+        <name>Listen to Socratic Guidance</name>
+        <description>When someone asks progressively specific questions, they're guiding you toward root cause</description>
+        <pattern>
+          <user-question>What is the tag column displaying?</user-question>
+          <meaning>You're looking at the wrong aspect</meaning>
+        </pattern>
+        <pattern>
+          <user-question>Is that an image tag?</user-question>
+          <meaning>You've identified something incorrectly</meaning>
+        </pattern>
+        <pattern>
+          <user-question>Why are you hyperfocusing on UI?</user-question>
+          <meaning>You're not looking deep enough</meaning>
+        </pattern>
+      </principle>
+    </core-principles>
+
+    <investigation-workflow>
+      <phase number="1">
+        <name>Observe Surface Symptoms</name>
+        <goal>Document what is visible without interpretation</goal>
+        <steps>
+          <step>Read the output/error/behavior exactly as shown</step>
+          <step>Note what data is present</step>
+          <step>Note what data is missing or truncated</step>
+          <step>Note any inconsistencies or unexpected values</step>
+          <step>Do NOT jump to conclusions about causes</step>
+        </steps>
+        <example>
+          <symptom>Table shows "@sha256:1f7e..." in Tag column</symptom>
+          <observation>Tag column contains digest format, not semantic version tag</observation>
+          <not-yet>Don't conclude "it's a UI bug" or "parser is broken"</not-yet>
+        </example>
+      </phase>
+
+      <phase number="2">
+        <name>Map to Data Layer</name>
+        <goal>Understand what data structures hold this information</goal>
+        <steps>
+          <step>Identify the data model/class that stores this data</step>
+          <step>Read the field definitions (names, types, constraints)</step>
+          <step>Check if field names reveal design assumptions</step>
+          <step>Verify if the data model can represent all valid source states</step>
+        </steps>
+        <code-smells>
+          <smell>
+            <pattern>Field named "X_or_Y"</pattern>
+            <implication>Assumes X and Y are mutually exclusive</implication>
+            <question>Can X and Y coexist in the source data?</question>
+          </smell>
+          <smell>
+            <pattern>Single field storing multiple semantic concepts</pattern>
+            <implication>Information loss when both concepts present</implication>
+            <example>tag_or_digest storing either tag OR digest, but not both</example>
+          </smell>
+          <smell>
+            <pattern>Field type doesn't match domain semantics</pattern>
+            <implication>Data is coerced, losing precision or meaning</implication>
+            <example>Storing "tag:digest" as string instead of separate fields</example>
+          </smell>
+        </code-smells>
+      </phase>
+
+      <phase number="3">
+        <name>Trace to Source Code</name>
+        <goal>Find where data is parsed/extracted from original source</goal>
+        <steps>
+          <step>Locate parser/extractor functions</step>
+          <step>Read the parsing logic line by line</step>
+          <step>Identify what components are extracted vs. discarded</step>
+          <step>Check if parser handles all valid input formats</step>
+          <step>Verify if parser output matches data model constraints</step>
+        </steps>
+        <example>
+          <source-format>registry.k8s.io/ingress-nginx/controller:v1.13.2@sha256:abc...</source-format>
+          <parser-logic>Parse into (registry, repository, tag_or_digest)</parser-logic>
+          <question>When both tag and digest present, which one is stored in tag_or_digest?</question>
+          <investigation>Read parse_image_reference() to see the actual logic</investigation>
+        </example>
+      </phase>
+
+      <phase number="4">
+        <name>Question Design Assumptions</name>
+        <goal>Identify architectural decisions that create the problem</goal>
+        <steps>
+          <step>List the assumptions embedded in the data model</step>
+          <step>Verify each assumption against domain reality</step>
+          <step>Identify which assumption is incorrect</step>
+          <step>Determine impact of incorrect assumption</step>
+        </steps>
+        <example>
+          <assumption>Docker images have either a tag OR a digest, not both</assumption>
+          <reality>Docker images can have tag:digest format, specifying both</reality>
+          <impact>Data model cannot represent both simultaneously</impact>
+          <consequence>Parser must choose one, losing information</consequence>
+        </example>
+      </phase>
+
+      <phase number="5">
+        <name>Verify Findings</name>
+        <goal>Confirm your analysis is correct, not speculation</goal>
+        <steps>
+          <step>Read actual code to confirm behavior</step>
+          <step>Trace data flow from source to display</step>
+          <step>Test hypothesis with examples</step>
+          <step>Check test coverage for edge cases</step>
+        </steps>
+        <verification-checklist>
+          <item>Have you read the actual parsing code?</item>
+          <item>Have you confirmed the data model structure?</item>
+          <item>Have you traced the full data flow?</item>
+          <item>Can you point to specific line numbers where the issue occurs?</item>
+          <item>Can you explain WHY the code does this, not just WHAT it does?</item>
+        </verification-checklist>
+      </phase>
+    </investigation-workflow>
+
+    <anti-patterns>
+      <anti-pattern>
+        <name>Stopping at Symptoms</name>
+        <description>Concluding "it's a display bug" without investigating data layer</description>
+        <example>Table columns truncated → "Need to widen columns"</example>
+        <why-wrong>Display reflects data. If display is wrong, data model or parser is likely wrong.</why-wrong>
+        <correct-approach>Table truncated → What data is missing? → Why isn't it in the model? → How does parser handle it?</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Speculating Without Code Inspection</name>
+        <description>Guessing how code works instead of reading it</description>
+        <example>"The parser probably extracts tags but the display hides them"</example>
+        <why-wrong>Wastes time on wrong hypotheses. Code is definitive source of truth.</why-wrong>
+        <correct-approach>Read parse_image_reference() to see exactly what it returns</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Trusting Abstractions</name>
+        <description>Assuming field names accurately describe their content</description>
+        <example>Field named "tag" → Assume it contains semantic version tags</example>
+        <why-wrong>Fields may be misnamed, repurposed, or contain different data than name suggests</why-wrong>
+        <correct-approach>Inspect what values actually populate the field</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Adding Opinions to Analysis</name>
+        <description>Mixing factual observations with assessments/recommendations</description>
+        <example>User: "Analyze this output" → You: "This is excellent! You should mirror the image to ECR."</example>
+        <why-wrong>User asked for analysis, not opinions. Opinions obscure facts and waste tokens.</why-wrong>
+        <correct-approach>State facts: "27/28 workloads use ECR. 1 uses registry.k8s.io with digest reference."</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Hyperfocusing on Irrelevant Details</name>
+        <description>Spending investigation time on UI, formatting, or cosmetic issues</description>
+        <example>Analyzing column width, terminal rendering, or text truncation</example>
+        <why-wrong>These are symptoms of data problems, not causes. Time spent here doesn't find root cause.</why-wrong>
+        <correct-approach>Note the symptom, then immediately ask "what data is missing/wrong upstream?"</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Ignoring Socratic Questions</name>
+        <description>Not recognizing when someone is guiding you toward root cause</description>
+        <example>User asks "Is that a tag?" and you defend your original interpretation</example>
+        <why-wrong>Socratic questions indicate your current analysis is incorrect or incomplete</why-wrong>
+        <correct-approach>Each question is a hint. Reconsider your analysis from a different angle.</correct-approach>
+      </anti-pattern>
+
+      <anti-pattern>
+        <name>Token-Inefficient Investigation</name>
+        <description>Reading entire files when only specific symbols or functions are needed</description>
+        <example>Reading 5 full files (15,000 tokens) to find one function definition</example>
+        <why-wrong>Wastes token budget, slows investigation, reduces context available for actual analysis</why-wrong>
+        <correct-approach>Use ctags to locate (50 tokens), then Grep with context to read specific function (500 tokens)</correct-approach>
+        <token-waste>Using Read when Grep would suffice: 3000 tokens vs 500 tokens (6x waste)</token-waste>
+        <impact>Inefficient investigations can consume 20k+ tokens unnecessarily, limiting conversation depth</impact>
+      </anti-pattern>
+    </anti-patterns>
+
+    <code-smell-patterns>
+      <code-smell>
+        <name>Mutual Exclusivity in Field Names</name>
+        <patterns>
+          <pattern>field_or_other_field</pattern>
+          <pattern>X_or_Y</pattern>
+          <pattern>type_a_or_type_b</pattern>
+        </patterns>
+        <implication>Designer assumed X and Y cannot coexist</implication>
+        <investigation-questions>
+          <question>Can X and Y both be present in source data?</question>
+          <question>What happens when both X and Y exist?</question>
+          <question>Is information lost when parser chooses one?</question>
+        </investigation-questions>
+        <example>
+          <field-name>tag_or_digest</field-name>
+          <assumption>Images have tag OR digest, not both</assumption>
+          <reality>Images can have both: nginx:v1.0@sha256:abc</reality>
+          <consequence>Parser must discard either tag or digest</consequence>
+        </example>
+      </code-smell>
+
+      <code-smell>
+        <name>Single Field for Multiple Semantic Concepts</name>
+        <patterns>
+          <pattern>One string field storing structured data</pattern>
+          <pattern>Concatenated values (e.g., "key:value" in single field)</pattern>
+          <pattern>Overloaded field meaning based on format</pattern>
+        </patterns>
+        <implication>Parsing complexity, information loss, ambiguity</implication>
+        <example>
+          <field>tag_or_digest = "@sha256:abc"</field>
+          <problem>Cannot tell if original had semantic tag</problem>
+          <better-design>Separate tag and digest fields</better-design>
+        </example>
+      </code-smell>
+
+      <code-smell>
+        <name>Parser-Model Mismatch</name>
+        <patterns>
+          <pattern>Parser extracts more data than model stores</pattern>
+          <pattern>Parser output doesn't match model fields</pattern>
+          <pattern>Implicit data transformation during assignment</pattern>
+        </patterns>
+        <implication>Information loss between parsing and storage</implication>
+        <investigation>
+          <step>Read parser return values</step>
+          <step>Read model field definitions</step>
+          <step>Identify where data is lost or transformed</step>
+        </investigation>
+      </code-smell>
+    </code-smell-patterns>
+
+    <socratic-question-templates>
+      <purpose>Questions to ask yourself during investigation</purpose>
+      <questions>
+        <question category="data-flow">What is captured from the source vs. what exists in the source?</question>
+        <question category="data-flow">Where is information lost in the pipeline?</question>
+        <question category="data-model">Can this data structure represent all valid source states?</question>
+        <question category="data-model">What happens when source data doesn't fit the model?</question>
+        <question category="assumptions">What assumptions are embedded in this field name?</question>
+        <question category="assumptions">Is this mutual exclusivity real or artificial?</question>
+        <question category="verification">Have I read the actual code or am I speculating?</question>
+        <question category="verification">Can I point to specific line numbers where this happens?</question>
+        <question category="root-cause">Is this a cause or an effect?</question>
+        <question category="root-cause">What design decision created this symptom?</question>
+      </questions>
+    </socratic-question-templates>
+
+    <real-world-example>
+      <title>Docker Image Tag vs. Digest Investigation</title>
+      <context>User runs scanner showing Docker images. Table displays "@sha256:..." in Tag column.</context>
+
+      <investigation-trace>
+        <initial-response type="wrong">
+          <observation>Table shows digest in tag column</observation>
+          <conclusion>This is a UI display issue, columns are truncated</conclusion>
+          <error>Hyperfocused on surface symptom (display), didn't investigate data model</error>
+        </initial-response>
+
+        <socratic-guidance>
+          <user-question>What is the tag column displaying?</user-question>
+          <hint>Look at what data is actually there, not just how it's displayed</hint>
+        </socratic-guidance>
+
+        <corrected-response type="better">
+          <observation>Tag column contains SHA256 digest, not semantic version tag</observation>
+          <question>Why is digest in the Tag column?</question>
+          <next-step>Investigate data model structure</next-step>
+        </corrected-response>
+
+        <data-model-investigation>
+          <finding>ImageReference has field "tag_or_digest"</finding>
+          <code-smell>Field name indicates mutual exclusivity ("or")</code-smell>
+          <question>Can Docker images have both tag AND digest?</question>
+          <answer>Yes: registry.k8s.io/ingress-nginx/controller:v1.13.2@sha256:abc...</answer>
+        </data-model-investigation>
+
+        <root-cause>
+          <design-assumption>Tag and digest are mutually exclusive</design-assumption>
+          <reality>Tag and digest are independent, can both exist</reality>
+          <consequence>Data model cannot store both, parser must choose one</consequence>
+          <impact>When both present, semantic version tag is lost, only digest is stored</impact>
+        </root-cause>
+
+        <fix-approach>
+          <option1>Separate tag and digest into two fields</option1>
+          <option2>Store both in combined format "tag@digest"</option2>
+          <option3>Add optional digest field, keep required tag field</option3>
+        </fix-approach>
+      </investigation-trace>
+
+      <lessons-learned>
+        <lesson>Surface symptom: "Digest appears in Tag column"</lesson>
+        <lesson>Root cause: Data model assumes tag OR digest, not both</lesson>
+        <lesson>Investigation path: Display → Data model → Parser → Design assumption</lesson>
+        <lesson>Code smell: Field name "tag_or_digest" revealed the flawed assumption</lesson>
+        <lesson>Key question: "Can these concepts coexist?" revealed the gap</lesson>
+      </lessons-learned>
+    </real-world-example>
+
+    <integration-with-patterns>
+      <related-pattern>
+        <name>validate-before-implement-pattern</name>
+        <relationship>Use root-cause analysis BEFORE implementing fixes</relationship>
+        <reason>Can't validate a fix if you don't understand the root cause</reason>
+      </related-pattern>
+
+      <related-pattern>
+        <name>complexity-reduction-workflow</name>
+        <relationship>Use root-cause analysis during Phase 1 (Analysis)</relationship>
+        <reason>Understanding complexity root causes (decision points, data structures) guides extraction</reason>
+      </related-pattern>
+
+      <related-pattern>
+        <name>test-smell-detection</name>
+        <relationship>Test failures are symptoms, root-cause analysis finds underlying issues</relationship>
+        <reason>Brittle tests may indicate design problems, not just bad tests</reason>
+      </related-pattern>
+
+      <related-pattern>
+        <name>pure-function-extraction-pattern</name>
+        <relationship>Root-cause analysis identifies which logic is pure vs. I/O</relationship>
+        <reason>Understanding data flow reveals where pure functions can be extracted</reason>
+      </related-pattern>
+    </integration-with-patterns>
+
+    <when-to-apply>
+      <scenario>Analyzing unexpected output or behavior</scenario>
+      <scenario>Investigating why tests fail</scenario>
+      <scenario>Understanding why refactoring broke functionality</scenario>
+      <scenario>Debugging issues that seem simple but persist</scenario>
+      <scenario>When user asks "analyze this" or similar investigation requests</scenario>
+      <scenario>When surface symptoms don't match expected behavior</scenario>
+    </when-to-apply>
+
+    <success-metrics>
+      <metric>Can trace issue from symptom to root cause in data model/architecture</metric>
+      <metric>Can point to specific code lines where information is lost/transformed</metric>
+      <metric>Can explain design assumption that created the issue</metric>
+      <metric>Can distinguish symptoms from causes</metric>
+      <metric>No speculation - all conclusions verified by code inspection</metric>
+    </success-metrics>
+  </methodology>
+</support-file>
